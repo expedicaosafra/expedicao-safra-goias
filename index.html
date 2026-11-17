@@ -646,6 +646,17 @@ body:not([data-scr="am"]) .mbar, body:not([data-view="coleta"]) .mbar { display:
               <span class="legend" id="am-hint"></span>
             </div>
           </div>
+          <details class="sec geral" id="am-colheita"><summary><span class="g-t">Pós-colheita deste talhão</span><span class="g-s" id="col-sum">preencher depois da colheita</span></summary>
+            <p class="legend" style="margin:0">Depois que o produtor colher, volte aqui (ou ligue para ele) e registre a data e a produtividade colhida neste talhão. Assim dá para comparar com a estimativa da Expedição.</p>
+            <div class="grid">
+              <div class="fld"><label for="a_colData">Data da colheita</label><input id="a_colData" type="date" data-bind="a.colData"></div>
+              <div class="fld"><label for="a_colProd">Produtividade colhida <span class="u">(sc/ha)</span></label><input id="a_colProd" data-bind="a.colProd" inputmode="decimal"></div>
+              <div class="fld"><label for="a_colFonte">De onde veio o número</label><select id="a_colFonte" data-bind="a.colFonte"><option value="">—</option><option>Balança / romaneio</option><option>Monitor de colheita</option><option>Estimativa do produtor</option></select></div>
+              <div class="fld"><label for="a_colUmid">Umidade na colheita <span class="u">(%, opc.)</span></label><input id="a_colUmid" data-bind="a.colUmid" inputmode="decimal"></div>
+              <div class="fld" style="grid-column:1/-1"><label for="a_colObs">Observações da colheita</label><input id="a_colObs" data-bind="a.colObs" placeholder="Chuva na colheita, perdas, grão ardido…"></div>
+            </div>
+            <p class="legend" id="col-info" style="margin:0"></p>
+          </details>
           <div class="danger-zone"><button type="button" class="btn sm ghost danger" id="btn-del-am">Excluir amostragem</button></div>
         </div>
         <aside class="calc" id="calc" aria-live="polite"></aside>
@@ -1007,8 +1018,11 @@ function calc(v, P = S.params) {
     r.altura = mean(am.map((a) => num(a.altura)));
     r.raiz = mean(am.map((a) => num(a.raiz)));
     r.entrenos = mean(am.map((a) => num(a.entrenos)));
+    r.ramos = mean(am.map((a) => num(a.ramos)));
     return r;
   }
+  // arquitetura da planta (opcional na fase reprodutiva): ajuda a ler estresse
+  r.altura = mean(am.map((a) => num(a.altura))); r.nos = mean(am.map((a) => num(a.nos))); r.ramos = mean(am.map((a) => num(a.ramos)));
   const vag = mean(am.map((a) => num(a.vagens)));
   const gpvMed = mean(am.map((a) => num(a.gpv)));
   const gpv = ok(gpvMed) ? gpvMed : P.gpv;
@@ -1312,8 +1326,8 @@ const ptDone = (p, fase) => p && ok(num(p.plantas)) && (fase === "vegetativo" ||
 const amView = (aid) => { const a = S.c.amostragens[aid] || {}; return { fase: a.fase || "reprodutivo", espacamento: a.espacamento, pmg: a.pmg, estadio: a.estadio, amostras: pontosDe(aid) }; };
 function sampleFields(fase) {
   return fase === "vegetativo"
-    ? [["plantas", "Plantas/m"], ["altura", "Altura (cm)"], ["raiz", "Raiz (cm)"], ["entrenos", "Nº entrenós"]]
-    : [["plantas", "Plantas/m"], ["vagens", "Vagens/planta"], ["gpv", "Grãos/vagem (opc.)"]];
+    ? [["plantas", "Plantas/m"], ["altura", "Altura (cm)"], ["raiz", "Raiz (cm)"], ["entrenos", "Nº entrenós"], ["ramos", "Ramos/planta (opc.)"]]
+    : [["plantas", "Plantas/m"], ["vagens", "Vagens/planta"], ["gpv", "Grãos/vagem (opc.)"], ["altura", "Altura (cm, opc.)"], ["nos", "Nós na haste principal (opc.)"], ["ramos", "Ramos/planta (opc.)"]];
 }
 function writePonto(data, aid = S.nav.aid, n = (S.nav.pt || 0) + 1) {
   const id = pid(aid, n), a = S.c.amostragens[aid] || {};
@@ -1607,7 +1621,14 @@ function alternarQual(campo, val, forcar) {
   if (i >= 0 && !forcar) sel.splice(i, 1); else if (i < 0) sel.push(val);
   writePonto({ [campo]: sel.join(", ") });
 }
+function renderColheita(a, c) {
+  const real = num(a.colProd), sum = $("#col-sum"), info = $("#col-info"); if (!sum) return;
+  sum.textContent = ok(real) && real > 0 ? `colhido ${fmt(real, 1)} sc/ha${a.colData ? " em " + fmtDate(a.colData) : ""}` : "preencher depois da colheita";
+  info.textContent = ok(real) && real > 0 && ok(c.sc) ? `Estimativa da Expedição: ${fmt(c.sc, 1)} sc/ha · colhido: ${fmt(real, 1)} sc/ha · diferença de ${(real >= c.sc ? "+" : "")}${fmt((real - c.sc) / c.sc * 100, 1)}%.` : "";
+  if (ok(real) && (real < 10 || real > 120)) info.textContent = `Confira: ${fmt(real, 1)} sc/ha está fora do comum. O valor é em sacas por hectare?`;
+}
 function renderAmDyn() {
+  try { renderColheita(A(), calc(amView(S.nav.aid))); } catch {}
   const a = A(), v = S.c.visitas[a.visitaId] || {}, p = P();
   $("#am-back").textContent = "← " + (v.prop || "Visita");
   $("#am-eyebrow").textContent = [v.prop, v.mun, a.cultivar].filter(Boolean).join(" · ") || "Amostragem";
@@ -1750,6 +1771,8 @@ function textoRelatorio() {
     if (veg) L.push(`Altura média ${fmt(c.altura, 1)} cm · raiz ${fmt(c.raiz, 1)} cm · ${fmt(c.entrenos, 1)} entrenós`);
     else {
       L.push(`${fmt(c.vag, 1)} vagens/planta · ${fmt(c.gpv, 1)} grãos/vagem · PMG ${fmt(c.pmgG, 0)} g`);
+      const arq = [ok(c.altura) && `altura ${fmt(c.altura, 0)} cm`, ok(c.nos) && `${fmt(c.nos, 1)} nós`, ok(c.ramos) && `${fmt(c.ramos, 1)} ramos/planta`].filter(Boolean);
+      if (arq.length) L.push("Plantas: " + arq.join(" · "));
       L.push(`➡️ Produtividade estimada: *${fmt(c.sc, 1)} sc/ha* (${fmt(c.corr, 0)} kg/ha)`);
     }
     const oc = pts.filter((p) => (p.tags || []).length).map((p) => `P${p.n}: ` + p.tags.map((t) => { const q = QUAIS.find(([tag]) => tag === t); return q && p[q[1]] ? `${t} (${p[q[1]]})` : t; }).join(", "));
@@ -1808,7 +1831,7 @@ function buildRows() {
     const geo = pts.filter(hasXY);
     const fz = hasXY(v) ? { lat: +v.lat, lon: +v.lon } : geo.length ? { lat: mean(geo.map((p) => +p.lat)), lon: mean(geo.map((p) => +p.lon)) } : {};
     out.push({ ...v, ...fz, visitaId: a.visitaId, id: aid, rotulo: a.rotulo, fase: a.fase || "reprodutivo", cultivar: a.cultivar, pmg: a.pmg, espacamento: a.espacamento, estadio: a.estadio,
-      dataPlantio: a.dataPlantio, areaTotal: a.areaTotal, areaAmostrada: a.areaAmostrada, sementes: a.sementes, prodRef: a.prodRef, prodPassada: a.prodPassada, prodEsp: a.prodEsp,
+      dataPlantio: a.dataPlantio, areaTotal: a.areaTotal, areaAmostrada: a.areaAmostrada, sementes: a.sementes, prodRef: a.prodRef, prodPassada: a.prodPassada, prodEsp: a.prodEsp, colData: a.colData, colProd: a.colProd, colFonte: a.colFonte, colUmid: a.colUmid, colObs: a.colObs,
       equipe: eq.join(", ") || v.criadoPor || "", criadoEm: Math.max(a.criadoEm || 0, ...pts.map((p) => p.atualizadoEm || 0)), dataVisita: v.data, amostras: pts });
   }
   return out;
@@ -1824,7 +1847,23 @@ function rotaBlock() {
   if (rota.length) { const vis = new Set(Object.values(S.c.visitas).map((v) => v.propriedadeId).filter(Boolean)); const n = rota.filter(([id]) => vis.has(id)).length; m.push(meter("Fazendas da rota visitadas", n / rota.length, n, rota.length, "var(--title-1)")); }
   return `<div class="blk" style="margin-top:14px"><div class="blk-h"><h2>Andamento da 4ª edição</h2><span class="note">metas da safra 2026/27</span></div>${m.join("")}</div>`;
 }
-function renderPainelFull() { renderPainel(); $("#p-rota").innerHTML = rotaBlock(); $("#p-custos").innerHTML = blocoCustos(); }
+function blocoColheita() {
+  const rows = buildRows().filter((r) => r.fase === "reprodutivo").map((r) => ({ r, c: calc(r), real: num(r.colProd) })).filter((x) => x.c.n > 0);
+  if (!rows.length) return "";
+  const com = rows.filter((x) => ok(x.real) && x.real > 0), pend = rows.filter((x) => !(ok(x.real) && x.real > 0));
+  const comp = com.filter((x) => ok(x.c.sc) && x.c.sc > 0), dif = mean(comp.map((x) => (x.real - x.c.sc) / x.c.sc * 100));
+  const lista = pend.sort((a, b) => String(a.r.dataPlantio || "").localeCompare(String(b.r.dataPlantio || ""))).slice(0, 15);
+  return `<div class="blk" style="margin-top:14px"><div class="blk-h"><h2>Pós-colheita</h2><span class="note">produtividade colhida × estimativa da Expedição</span></div>
+    <div class="kpis" style="margin-top:0">
+      <div class="kpi"><span class="l">Talhões com colheita informada</span><span class="v">${com.length}<small> de ${rows.length}</small></span></div>
+      <div class="kpi"><span class="l">Estimado (média)</span><span class="v">${fmt(mean(comp.map((x) => x.c.sc)), 1)}<small>sc/ha</small></span><span class="s">nos talhões já colhidos</span></div>
+      <div class="kpi"><span class="l">Colhido (média)</span><span class="v">${fmt(mean(comp.map((x) => x.real)), 1)}<small>sc/ha</small></span></div>
+      <div class="kpi"><span class="l">Diferença média</span><span class="v">${ok(dif) ? (dif >= 0 ? "+" : "") + fmt(dif, 1) : "—"}<small>%</small></span><span class="s">colhido em relação ao estimado</span></div></div>
+    ${lista.length ? `<h3 style="margin:14px 0 6px">Aguardando informação da colheita${pend.length > lista.length ? ` (${lista.length} de ${pend.length}, plantios mais antigos primeiro)` : ""}</h3>
+    <div class="tbl-wrap"><table><tr><td class="f">Propriedade</td><td class="f">Município</td><td class="f">Talhão</td><td class="f">Plantio</td><td class="f">Telefone</td><td class="f n">Estimado</td></tr>
+    ${lista.map(({ r, c }) => `<tr><td>${esc(r.prop || "—")}</td><td>${esc(r.mun || "—")}</td><td>${esc(r.rotulo || "—")}</td><td>${fmtDate(r.dataPlantio)}</td><td>${esc(r.telefone || "—")}</td><td class="n">${fmt(c.sc, 1)}</td></tr>`).join("")}</table></div>` : ""}</div>`;
+}
+function renderPainelFull() { renderPainel(); $("#p-rota").innerHTML = rotaBlock() + blocoColheita(); $("#p-custos").innerHTML = blocoCustos(); }
 let painelT;
 function schedulePainel() { clearTimeout(painelT); painelT = setTimeout(renderPainelFull, 600); }
 
@@ -1851,17 +1890,17 @@ function excluirAmostragem(aid) {
 const co = (x) => String(r6(+x)).replace(".", ","); // coordenada com 6 casas, vírgula decimal
 const csvQ = (x) => { const s = x === undefined || x === null || (typeof x === "number" && !ok(x)) ? "" : typeof x === "number" ? String(r2(x)).replace(".", ",") : String(x); return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 function csvAmostragens() {
-  const head = ["visita_id", "amostragem_id", "data_visita", "regiao_senar", "municipio", "proprietario", "propriedade", "telefone", "fazenda_lat", "fazenda_lon", "talhao", "fase", "cultivar", "data_plantio", "estadio", "espacamento_m", "pmg_g", "area_total_plantio_ha", "area_amostrada_ha", "prod_referencia", "prod_passada_scha", "prod_esperada_scha", "n_pontos", "plantas_m", "populacao_plha", "vagens_pl", "graos_vagem", "kgha_estimada", "erro_kgha", "kgha_corrigida", "scha_corrigida", "altura_cm", "raiz_cm", "entrenos", "doenca", "doencas", "praga", "pragas", "estresse", "principal_problema", "observacao", "vendeu", "pct_vendido", "preco_rs_sc", "tipo_comprador", "comprador", "cidade_entrega", "uf_entrega", "km_linha_reta", "km_sede_lavoura", "km_estimado", "km_informado_produtor", "equipes", "ocorrencias_por_ponto", "obs_por_ponto"];
-  const lines = buildRows().map((r) => { const c = calc(r), m = mercado(r); return [r.visitaId, r.id, r.dataVisita, regOf(r), r.mun, r.proprietario, r.prop, r.telefone, hasXY(r) ? co(r.lat) : "", hasXY(r) ? co(r.lon) : "", r.rotulo, r.fase, r.cultivar, r.dataPlantio, r.estadio, c.esp, c.pmgG, r.areaTotal, r.areaAmostrada, r.prodRef === "fazenda" ? "media da fazenda" : "talhao", r.prodPassada, r.prodEsp, c.n, c.plantasM, c.pop, c.vag, c.gpv, c.kgHa, c.erro, c.corr, c.sc, c.altura, c.raiz, c.entrenos, r.doenca, r.doencaQual, r.praga, r.pragaQual, r.estresse, r.problema, r.obs, r.vendeu, m.pct, m.preco, r.tipoComprador, r.comprador, r.entrega, m.d?.uf, m.linha, m.sede, m.est, m.informado ? "sim" : "nao", r.equipe,
+  const head = ["visita_id", "amostragem_id", "data_visita", "regiao_senar", "municipio", "proprietario", "propriedade", "telefone", "fazenda_lat", "fazenda_lon", "talhao", "fase", "cultivar", "data_plantio", "estadio", "espacamento_m", "pmg_g", "area_total_plantio_ha", "area_amostrada_ha", "prod_referencia", "prod_passada_scha", "prod_esperada_scha", "n_pontos", "plantas_m", "populacao_plha", "vagens_pl", "graos_vagem", "kgha_estimada", "erro_kgha", "kgha_corrigida", "scha_corrigida", "altura_cm", "raiz_cm", "entrenos", "nos_haste", "ramos_planta", "doenca", "doencas", "praga", "pragas", "estresse", "principal_problema", "observacao", "vendeu", "pct_vendido", "preco_rs_sc", "tipo_comprador", "comprador", "cidade_entrega", "uf_entrega", "km_linha_reta", "km_sede_lavoura", "km_estimado", "km_informado_produtor", "equipes", "data_colheita", "prod_colhida_scha", "fonte_prod_colhida", "umidade_colheita_pct", "obs_colheita", "diferenca_colhido_estimado_pct", "ocorrencias_por_ponto", "obs_por_ponto"];
+  const lines = buildRows().map((r) => { const c = calc(r), m = mercado(r); return [r.visitaId, r.id, r.dataVisita, regOf(r), r.mun, r.proprietario, r.prop, r.telefone, hasXY(r) ? co(r.lat) : "", hasXY(r) ? co(r.lon) : "", r.rotulo, r.fase, r.cultivar, r.dataPlantio, r.estadio, c.esp, c.pmgG, r.areaTotal, r.areaAmostrada, r.prodRef === "fazenda" ? "media da fazenda" : "talhao", r.prodPassada, r.prodEsp, c.n, c.plantasM, c.pop, c.vag, c.gpv, c.kgHa, c.erro, c.corr, c.sc, c.altura, c.raiz, c.entrenos, c.nos, c.ramos, r.doenca, r.doencaQual, r.praga, r.pragaQual, r.estresse, r.problema, r.obs, r.vendeu, m.pct, m.preco, r.tipoComprador, r.comprador, r.entrega, m.d?.uf, m.linha, m.sede, m.est, m.informado ? "sim" : "nao", r.equipe, r.colData, num(r.colProd), r.colFonte, num(r.colUmid), r.colObs, ok(num(r.colProd)) && ok(c.sc) && c.sc > 0 ? (num(r.colProd) - c.sc) / c.sc * 100 : "",
     r.amostras.map((a) => (a.tags || []).length ? `P${a.n}: ${a.tags.join(", ")}${a.doencaQual ? " – doença: " + a.doencaQual : ""}${a.pragaQual ? " – praga: " + a.pragaQual : ""}${a.daninhaQual ? " – planta daninha: " + a.daninhaQual : ""}` : "").filter(Boolean).join(" | "), r.amostras.map((a) => a.obs ? `P${a.n}: ${a.obs}` : "").filter(Boolean).join(" | ")].map(csvQ).join(";"); });
   return "﻿" + [head.join(";"), ...lines].join("\n");
 }
 function csvPontos() {
-  const head = ["visita_id", "amostragem_id", "propriedade", "municipio", "talhao", "cultivar", "fase", "ponto", "posicao", "lat", "lon", "origem_coord", "precisao_m", "plantas_m", "vagens_pl", "graos_vagem", "altura_cm", "raiz_cm", "entrenos", "ocorrencias", "doenca_qual", "praga_qual", "planta_daninha_qual", "observacao", "n_fotos", "equipe", "atualizado_em"];
+  const head = ["visita_id", "amostragem_id", "propriedade", "municipio", "talhao", "cultivar", "fase", "ponto", "posicao", "lat", "lon", "origem_coord", "precisao_m", "plantas_m", "vagens_pl", "graos_vagem", "altura_cm", "raiz_cm", "entrenos", "nos_haste", "ramos_planta", "ocorrencias", "doenca_qual", "praga_qual", "planta_daninha_qual", "observacao", "n_fotos", "equipe", "atualizado_em"];
   const lines = [];
   for (const [aid, a] of Object.entries(S.c.amostragens)) {
     const v = S.c.visitas[a.visitaId] || {};
-    pontosDe(aid).forEach((p) => lines.push([a.visitaId, aid, v.prop, v.mun, a.rotulo, a.cultivar, a.fase || "reprodutivo", p.n, p.pos, hasXY(p) ? co(p.lat) : "", hasXY(p) ? co(p.lon) : "", p.geoSrc, p.geoAcc, num(p.plantas), num(p.vagens), num(p.gpv), num(p.altura), num(p.raiz), num(p.entrenos), (p.tags || []).join(", "), p.doencaQual, p.pragaQual, p.daninhaQual, p.obs, (p.fotos || []).length, p.equipe, p.atualizadoEm ? new Date(p.atualizadoEm).toISOString() : ""].map(csvQ).join(";")));
+    pontosDe(aid).forEach((p) => lines.push([a.visitaId, aid, v.prop, v.mun, a.rotulo, a.cultivar, a.fase || "reprodutivo", p.n, p.pos, hasXY(p) ? co(p.lat) : "", hasXY(p) ? co(p.lon) : "", p.geoSrc, p.geoAcc, num(p.plantas), num(p.vagens), num(p.gpv), num(p.altura), num(p.raiz), num(p.entrenos), num(p.nos), num(p.ramos), (p.tags || []).join(", "), p.doencaQual, p.pragaQual, p.daninhaQual, p.obs, (p.fotos || []).length, p.equipe, p.atualizadoEm ? new Date(p.atualizadoEm).toISOString() : ""].map(csvQ).join(";")));
   }
   return "﻿" + [head.join(";"), ...lines].join("\n");
 }
