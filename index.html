@@ -508,7 +508,7 @@ body:not([data-scr="am"]) .mbar, body:not([data-view="coleta"]) .mbar { display:
       <div class="ficha" style="margin-top:14px">
         <div class="sec">
           <div class="sec-h"><h2>Amostragens</h2><span class="tag">talhões</span></div>
-          <p class="legend" style="margin:0">Faça uma amostragem (6 pontos) para cada cultivar ou data de plantio diferente nesta fazenda.</p>
+          <p class="legend" style="margin:0">Faça uma amostragem (4 pontos) para cada cultivar ou data de plantio diferente nesta fazenda.</p>
           <div class="cards" id="vi-amostragens" data-empty="Nenhuma amostragem ainda."></div>
           <div class="am-tools"><button type="button" class="btn pri" id="btn-nova-am">+ Nova amostragem (outra cultivar ou data de plantio)</button></div>
         </div>
@@ -1321,7 +1321,8 @@ const V = () => S.c.visitas[S.nav.vid] || {};
 const A = () => S.c.amostragens[S.nav.aid] || {};
 const pid = (aid = S.nav.aid, n = (S.nav.pt || 0) + 1) => aid + "-p" + n;
 const P = () => S.c.pontos[pid()] || {};
-const nPts = (a = A()) => Math.max(1, Math.min(10, +a.nPontos || 6));
+const PTS_PADRAO = 4; // pontos de 1 m por amostragem (antes eram 6)
+const nPts = (a = A()) => Math.max(1, Math.min(10, +a.nPontos || PTS_PADRAO));
 const ptDone = (p, fase) => p && ok(num(p.plantas)) && (fase === "vegetativo" || ok(num(p.vagens)));
 const amView = (aid) => { const a = S.c.amostragens[aid] || {}; return { fase: a.fase || "reprodutivo", espacamento: a.espacamento, pmg: a.pmg, estadio: a.estadio, amostras: pontosDe(aid) }; };
 function sampleFields(fase) {
@@ -1527,7 +1528,7 @@ function novaVisita(pr) {
 }
 function novaAmostragem(vid, silent) {
   const ams = amsDe(vid), prev = ams[ams.length - 1], aid = rid("a");
-  write("amostragens", aid, { visitaId: vid, vis: chaveDaVisita(vid), rotulo: "Talhão " + (ams.length + 1), fase: prev?.fase || "reprodutivo", espacamento: prev?.espacamento || "0,5", nPontos: 6, criadoEm: Date.now(), criadoPor: S.equipe || "" }, "set");
+  write("amostragens", aid, { visitaId: vid, vis: chaveDaVisita(vid), rotulo: "Talhão " + (ams.length + 1), fase: prev?.fase || "reprodutivo", espacamento: prev?.espacamento || "0,5", nPontos: PTS_PADRAO, criadoEm: Date.now(), criadoPor: S.equipe || "" }, "set");
   if (!silent) { S.nav.aid = aid; S.nav.pt = 0; showScr("am"); }
 }
 
@@ -2751,7 +2752,7 @@ document.addEventListener("click", async (e) => {
   if (d.fase && S.nav.aid) { write("amostragens", S.nav.aid, { fase: d.fase }); setFaseUI(d.fase); renderPonto(); renderAmDyn(); }
   if (t.id === "pt-prev") goPt(S.nav.pt - 1);
   if (t.id === "pt-next" || t.id === "mbar-next") proximoPonto();
-  if (t.id === "am-rem" && armed(t)) { t.textContent = "Limpar ponto"; const id = pid(); if (S.c.pontos[id]) write("pontos", id, null, "delete"); const n = nPts(); if (S.nav.pt === n - 1 && n > 6) { write("amostragens", S.nav.aid, { nPontos: n - 1 }); S.nav.pt = n - 2; } renderPonto(); renderAmDyn(); }
+  if (t.id === "am-rem" && armed(t)) { t.textContent = "Limpar ponto"; const id = pid(); if (S.c.pontos[id]) write("pontos", id, null, "delete"); const n = nPts(); if (S.nav.pt === n - 1 && n > PTS_PADRAO) { write("amostragens", S.nav.aid, { nPontos: n - 1 }); S.nav.pt = n - 2; } renderPonto(); renderAmDyn(); }
   if (t.id === "btn-nova") { S.after = "prod"; go("fazendas"); setTimeout(() => $("#fz_nome").focus(), 80); }
   if (d.lancar) { if (curView() !== "coleta") go("coleta"); lancar(d.lancar); }
 
@@ -2872,8 +2873,19 @@ function iniciarDados() {
   FB.setEscopo(isMaster() ? null : (col) => col === "propriedades" ? ["todos", minhaChave()] : [minhaChave()]);
   subscribeAll(); flush();
   if (isMaster()) setTimeout(marcarVisibilidade, 8000);
+  setTimeout(ajustarPontosPadrao, 9000);
 }
 // dados gravados antes da regra de visibilidade recebem a chave (fazendas importadas: todos; o resto: administrador)
+// amostragens criadas com o padrão antigo de 6 pontos passam a 4 quando não têm o 5º nem o 6º ponto lançado
+function ajustarPontosPadrao() {
+  if (!S.loaded) return setTimeout(ajustarPontosPadrao, 5000);
+  if (!["admin", "rota", "tec_prod"].includes(S.me?.papel)) return;
+  Object.entries(S.c.amostragens).forEach(([aid, a]) => {
+    if (+a.nPontos !== 6) return;
+    if (pontosDe(aid).some((p) => p.n > PTS_PADRAO)) return;
+    write("amostragens", aid, { nPontos: PTS_PADRAO });
+  });
+}
 function marcarVisibilidade() {
   if (!S.loaded) return setTimeout(marcarVisibilidade, 5000);
   const adm = minhaChave(); let n = 0;
