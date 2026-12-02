@@ -133,6 +133,27 @@ main > section { position: relative; z-index: 1; }
 .conf-ok { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; }
 .conf-ok input { width: auto; min-height: 0; margin-top: 3px; }
 .pisca { outline: 3px solid var(--warn); outline-offset: 2px; border-radius: 4px; transition: outline-color .3s; }
+/* relatório da visita (aba Visitas) */
+.vr-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.vr-kv { display: grid; grid-template-columns: minmax(130px, 34%) 1fr; gap: 0; margin: 0; }
+.vr-kv dt, .vr-kv dd { margin: 0; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+.vr-kv dt { color: var(--muted); font-size: 13px; }
+.vr-kv dd { overflow-wrap: anywhere; }
+.vr-fotos { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; margin-top: 8px; }
+.vr-fotos figure { margin: 0; }
+.vr-fotos img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; cursor: zoom-in; display: block; background: var(--field-soft); }
+.vr-fotos figcaption { font-size: 12px; color: var(--muted); margin-top: 3px; }
+.vr-fotos .sem { aspect-ratio: 4 / 3; display: grid; place-items: center; font-size: 12px; color: var(--muted); border: 1px dashed var(--line); border-radius: 6px; text-align: center; padding: 6px; }
+.vr-tal { border-top: 3px solid var(--leaf, #3c7a3e); padding-top: 12px; margin-top: 18px; }
+.vr-tal:first-of-type { margin-top: 0; }
+@media print {
+  body > *:not(main), header, nav, .tabs, .band, .foot-site, .toast, .no-print, #vis-lista-wrap { display: none !important; }
+  main, #v-visitas, #vrel { display: block !important; margin: 0 !important; padding: 0 !important; }
+  #vrel, #vrel * { color: #111 !important; background: #fff !important; box-shadow: none !important; }
+  #vrel .blk { border: 1px solid #bbb !important; break-inside: avoid; }
+  .vr-fotos { grid-template-columns: repeat(4, 1fr); }
+  .vr-fotos figure { break-inside: avoid; }
+}
 .row-aviso { display: block; margin-bottom: 4px; color: var(--warn, #9a5b00); font-weight: 600; }
 #ins-sug li b { display: block; font-weight: 600; }
 #ins-sug li small { display: block; font-size: 12px; margin-top: 2px; line-height: 1.35; }
@@ -785,6 +806,7 @@ body:not([data-scr="am"]) .mbar, body:not([data-view="coleta"]) .mbar { display:
 
   <!-- ================= VISITAS ================= -->
   <section id="v-visitas" hidden>
+    <div id="vis-lista-wrap">
     <div class="eyebrow">Registro de coletas</div>
     <h1>Visitas</h1>
     <div class="bar-filters">
@@ -793,6 +815,8 @@ body:not([data-scr="am"]) .mbar, body:not([data-view="coleta"]) .mbar { display:
       <button class="btn" id="btn-csv-pt" type="button" hidden>CSV por ponto (com coordenadas)</button>
     </div>
     <div class="blk" style="margin-top:16px"><div class="tbl-wrap" id="lista"></div></div>
+    </div>
+    <div id="vrel" hidden></div>
   </section>
 </main>
 <div class="band" aria-hidden="true"></div>
@@ -1723,6 +1747,7 @@ async function loadThumb(id) {
   if (typeof t === "string" && t.startsWith("data:image/")) { S.thumbs[id] = t; S.thumbMiss.delete(id); }
   else { S.thumbMiss.add(id); setTimeout(() => thumbWait.delete(id), 30000); }
   if (S.nav.scr === "am") renderFotos();
+  if (S.relV) agendarRel();
 }
 function renderFotos() {
   const ids = P().fotos || [];
@@ -1869,7 +1894,75 @@ let painelT;
 function schedulePainel() { clearTimeout(painelT); painelT = setTimeout(renderPainelFull, 600); }
 
 /* ---------------- Visitas (lista e exportação) ---------------- */
+// relatório completo de uma visita para o administrador (aba Visitas): dados, talhões, pontos e fotos
+function renderVisitaRel(vid) {
+  const v = S.c.visitas[vid];
+  if (!v) { S.relV = null; return renderLista(); }
+  $("#vis-lista-wrap").hidden = true; const box = $("#vrel"); box.hidden = false;
+  const st = visitStats(vid), ams = amsDe(vid), m = mercado(v), reg = v.reg || REGIAO_SENAR[v.mun] || "";
+  const scs = ams.filter((a) => a.fase !== "vegetativo").map((a) => calc(amView(a.id)).sc).filter(ok);
+  const todasFotos = ams.flatMap((a) => pontosDe(a.id).flatMap((p) => p.fotos || []));
+  const kv = (pares) => `<dl class="vr-kv">${pares.filter(([, x]) => x !== undefined && x !== null && x !== "" && x !== "—").map(([l, x]) => `<dt>${esc(l)}</dt><dd>${x}</dd>`).join("") || "<dt>—</dt><dd>Nada informado</dd>"}</dl>`;
+  const t = (x) => esc(x ?? "");
+  const mapa = (lat, lon) => `<a href="https://www.google.com/maps?q=${+lat},${+lon}" target="_blank" rel="noopener">${co(lat)}, ${co(lon)}</a>`;
+  const simNao = (x) => ({ sim: "Sim", nao: "Não" }[x] || t(x));
+  const estresse = { nenhum: "Não ocorreu", hidrico: "Hídrico", termico: "Térmico", ambos: "Hídrico e térmico" };
+  const vendeu = { nao: "Não vendeu", parcial: "Vendeu parte", total: "Vendeu toda a produção" };
+  const fone = foneWpp(v.telefone);
+  const foto = (id, cap) => { const th = S.thumbs[id]; if (!th) loadThumb(id); return `<figure>${th ? `<img src="${esc(th)}" alt="${esc(cap)}" data-foto="${esc(id)}" data-cap="${esc(cap)}" loading="lazy">` : `<div class="sem">${S.thumbMiss.has(id) ? "foto ainda no aparelho de quem coletou" : "carregando…"}</div>`}<figcaption>${esc(cap)}</figcaption></figure>`; };
+
+  const talhoes = ams.map((a) => {
+    const pts = pontosDe(a.id), c = calc(amView(a.id)), veg = a.fase === "vegetativo";
+    const cols = (veg ? [["plantas", "Plantas/m"], ["altura", "Altura"], ["raiz", "Raiz"], ["entrenos", "Entrenós"], ["ramos", "Ramos"]]
+      : [["plantas", "Plantas/m"], ["vagens", "Vagens/pl"], ["gpv", "Grãos/vagem"], ["altura", "Altura"], ["nos", "Nós"], ["ramos", "Ramos"]]).filter(([k]) => pts.some((p) => ok(num(p[k]))));
+    const ocorr = (p) => (p.tags || []).map((tg) => { const q = QUAIS.find(([x]) => x === tg); return q && p[q[1]] ? `${tg}: ${p[q[1]]}` : tg; }).join("; ");
+    const tabela = pts.length ? `<div class="tbl-wrap"><table class="t"><thead><tr><th>Ponto</th><th>Posição</th>${cols.map(([, l]) => `<th class="n">${l}</th>`).join("")}<th>Ocorrências</th><th>Observação</th><th>Coordenadas</th><th>Equipe</th></tr></thead><tbody>
+      ${pts.map((p) => `<tr><td>P${p.n}</td><td>${t(p.pos) || "—"}</td>${cols.map(([k]) => `<td class="n">${ok(num(p[k])) ? fmt(num(p[k]), k === "gpv" ? 1 : 0) : "—"}</td>`).join("")}<td>${t(ocorr(p)) || "—"}</td><td>${t(p.obs) || "—"}</td><td>${hasXY(p) ? mapa(p.lat, p.lon) : "—"}</td><td>${t(p.equipe) || "—"}</td></tr>`).join("")}
+      </tbody></table></div>` : `<p class="legend">Nenhum ponto lançado.</p>`;
+    const fotos = pts.flatMap((p) => (p.fotos || []).map((id, i) => foto(id, `${a.rotulo || "Talhão"} · ponto ${p.n}${(p.fotos || []).length > 1 ? " · foto " + (i + 1) : ""}`)));
+    const real = num(a.colProd);
+    const resultado = veg
+      ? [["Plantas por metro", fmt(c.plantasM, 1)], ["População", ok(c.pop) ? fmt(c.pop / 1000, 0) + " mil plantas/ha" : ""], ["Altura média", ok(c.altura) ? fmt(c.altura, 1) + " cm" : ""], ["Raiz", ok(c.raiz) ? fmt(c.raiz, 1) + " cm" : ""], ["Entrenós", ok(c.entrenos) ? fmt(c.entrenos, 1) : ""], ["Ramos/planta", ok(c.ramos) ? fmt(c.ramos, 1) : ""]]
+      : [["<b>Produtividade estimada</b>", ok(c.sc) ? `<b>${fmt(c.sc, 1)} sc/ha</b> (${fmt(c.corr, 0)} kg/ha, já descontado o erro de ${fmt(S.params.erro * 100, 0)}%)` : ""], ["Plantas por metro", fmt(c.plantasM, 1)], ["População", ok(c.pop) ? fmt(c.pop / 1000, 0) + " mil plantas/ha" : ""], ["Vagens por planta", fmt(c.vag, 1)], ["Grãos por vagem", ok(c.gpv) ? fmt(c.gpv, 1) + (c.gpvMedido ? "" : " (padrão)") : ""], ["Peso de mil grãos", ok(c.pmgG) ? fmt(c.pmgG, 0) + " g" : ""], ["Altura média", ok(c.altura) ? fmt(c.altura, 0) + " cm" : ""], ["Nós na haste", ok(c.nos) ? fmt(c.nos, 1) : ""], ["Ramos/planta", ok(c.ramos) ? fmt(c.ramos, 1) : ""]];
+    return `<div class="vr-tal">
+      <div class="vr-top"><h3 style="margin:0;flex:1">${t(a.rotulo || "Talhão")}${a.cultivar ? " · " + t(a.cultivar) : ""} <span class="pill ${veg ? "veg" : "rep"}">${veg ? "Vegetativo" : "Reprodutivo"}</span></h3>
+        <button type="button" class="btn sm no-print" data-edit-am="${esc(vid)}|${esc(a.id)}">Editar talhão</button></div>
+      ${kv([...resultado, ["Pontos medidos", `${c.n} de ${nPts(a)}`]].map(([l, x]) => [l.replace(/<[^>]+>/g, ""), x]))}
+      <h4 style="margin:12px 0 4px">Dados do talhão</h4>
+      ${kv([["Data de plantio", a.dataPlantio ? fmtDate(a.dataPlantio) : ""], ["Estádio", t(a.estadio)], ["Espaçamento", a.espacamento ? t(a.espacamento) + " m" : ""], ["Sementes/m no plantio", t(a.sementes)], ["Área total de plantio", a.areaTotal ? t(a.areaTotal) + " ha" : ""], ["Área amostrada", a.areaAmostrada ? t(a.areaAmostrada) + " ha" : ""], ["Produtividades informadas", a.prodRef === "fazenda" ? "média da fazenda" : "deste talhão"], ["Produtividade safra passada", a.prodPassada ? t(a.prodPassada) + " sc/ha" : ""], ["Produtividade esperada", a.prodEsp ? t(a.prodEsp) + " sc/ha" : ""]])}
+      ${ok(real) && real > 0 ? `<h4 style="margin:12px 0 4px">Pós-colheita</h4>${kv([["Data da colheita", a.colData ? fmtDate(a.colData) : ""], ["Produtividade colhida", fmt(real, 1) + " sc/ha" + (ok(c.sc) ? ` (${real >= c.sc ? "+" : ""}${fmt((real - c.sc) / c.sc * 100, 1)}% em relação à estimativa)` : "")], ["Origem do número", t(a.colFonte)], ["Umidade", a.colUmid ? t(a.colUmid) + "%" : ""], ["Observações", t(a.colObs)]])}` : ""}
+      <h4 style="margin:12px 0 4px">Pontos de coleta</h4>${tabela}
+      <h4 style="margin:12px 0 4px">Fotos (${fotos.length})</h4>${fotos.length ? `<div class="vr-fotos">${fotos.join("")}</div>` : `<p class="legend">Sem fotos neste talhão.</p>`}
+    </div>`;
+  }).join("");
+
+  box.innerHTML = `
+    <div class="vr-top no-print"><button type="button" class="btn sm" id="vrel-voltar">← Visitas</button><span style="flex:1"></span>
+      <button type="button" class="btn sm pri" data-open-v="${esc(vid)}">Editar visita</button>
+      <button type="button" class="btn sm" id="vrel-print">Imprimir / salvar PDF</button></div>
+    <div class="eyebrow">Relatório da visita · Expedição Safra Goiás</div>
+    <h1 style="margin-bottom:4px">${t(v.prop || "Fazenda sem nome")}</h1>
+    <p class="legend" style="margin:0 0 12px">${[t(v.mun), reg && "região " + t(reg), "visita em " + fmtDate(v.data), (st.eq.length || v.criadoPor) && "equipe: " + t(st.eq.join(", ") || v.criadoPor)].filter(Boolean).join(" · ")}</p>
+    <div class="kpis" style="margin-top:0">
+      <div class="kpi"><span class="l">Talhões</span><span class="v">${ams.length}</span></div>
+      <div class="kpi"><span class="l">Pontos medidos</span><span class="v">${st.done}<small> de ${st.tot}</small></span></div>
+      <div class="kpi"><span class="l">Produtividade média</span><span class="v">${fmt(mean(scs), 1)}<small>sc/ha</small></span></div>
+      <div class="kpi"><span class="l">Fotos</span><span class="v">${todasFotos.length}</span></div></div>
+    <div class="blk" style="margin-top:14px"><div class="blk-h"><h2>Fazenda</h2></div>
+      ${kv([["Propriedade", t(v.prop)], ["Produtor", t(v.proprietario)], ["Telefone", v.telefone ? t(v.telefone) + (fone ? `<span class="no-print"> · <a href="https://wa.me/${fone}" target="_blank" rel="noopener">WhatsApp</a></span>` : "") : ""], ["Município", t(v.mun)], ["Região SENAR", t(reg)], ["Localização da fazenda", hasXY(v) ? mapa(v.lat, v.lon) : ""], ["Data da visita", fmtDate(v.data)], ["Histórico produtivo da área", t(v.historico)], ["2ª safra", v.segunda ? simNao(v.segunda) + (v.culturaSeg ? " · " + t(v.culturaSeg) : "") : ""]])}</div>
+    <div class="blk" style="margin-top:14px"><div class="blk-h"><h2>Lavoura</h2></div>
+      ${kv([["Doenças", v.doenca ? simNao(v.doenca) + (v.doencaQual ? " · " + t(v.doencaQual) : "") : ""], ["Pragas", v.praga ? simNao(v.praga) + (v.pragaQual ? " · " + t(v.pragaQual) : "") : ""], ["Estresse", t(estresse[v.estresse] || v.estresse)], ["Principal problema", t(v.problema)], ["Observações gerais", t(v.obs)]])}</div>
+    <div class="blk" style="margin-top:14px"><div class="blk-h"><h2>Comercialização e logística</h2></div>
+      ${kv([["Já vendeu", t(vendeu[v.vendeu] || v.vendeu)], ["% vendido", ok(m.pct) ? fmt(m.pct, 0) + "%" : ""], ["Preço", ok(m.preco) ? brl(m.preco, 2) + "/saca" : ""], ["Tipo de comprador", t(v.tipoComprador)], ["Comprador", t(v.comprador)], ["Cidade de entrega", t(v.entrega)], ["Distância até a entrega", ok(m.est) ? fmt(m.est, 0) + " km" + (m.informado ? " (informado pelo produtor)" : " (estimada)") : ""]])}</div>
+    <div class="blk" style="margin-top:14px"><div class="blk-h"><h2>Talhões</h2><span class="note">${ams.length} talhão(ões)</span></div>
+      ${talhoes || `<p class="legend">Nenhum talhão lançado nesta visita.</p>`}</div>
+    <p class="legend" style="margin-top:12px">Gerado em ${new Date().toLocaleString("pt-BR")} · Estimativa pela metodologia Expedição Safra (1 m linear por ponto).</p>`;
+}
+let relT = null;
+const agendarRel = () => { clearTimeout(relT); relT = setTimeout(() => { if (S.relV && curView() === "visitas") renderVisitaRel(S.relV); }, 300); };
 function renderLista() {
+  if (S.relV) return renderVisitaRel(S.relV);
+  $("#vis-lista-wrap").hidden = false; $("#vrel").hidden = true;
   const q = norm($("#l_q").value);
   const vis = Object.entries(S.c.visitas).map(([id, v]) => ({ id, ...v })).sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0));
   if (!vis.length) { $("#lista").innerHTML = `<div class="empty"><h2>Nenhuma visita registrada</h2><p>As visitas abertas na aba Coleta aparecem aqui, com exportação em CSV.</p><button class="btn pri" type="button" data-go="coleta">Abrir coleta</button></div>`; return; }
@@ -1877,7 +1970,7 @@ function renderLista() {
     .filter(({ v, st }) => !q || norm([v.prop, v.mun, v.proprietario, ...st.eq, ...st.ams.map((a) => a.cultivar)].join(" ")).includes(q));
   $("#lista").innerHTML = `<table class="t"><thead><tr><th>Visita</th><th>Propriedade</th><th>Município</th><th>Amostragens</th><th class="n">Pontos</th><th>Equipes</th><th class="n">sc/ha</th><th class="n">km entrega</th><th></th></tr></thead><tbody>
     ${rows.map(({ v, st, sc, km }) => `<tr><td class="mono">${fmtDate(v.data)}</td><td>${esc(v.prop || "—")}</td><td>${esc(v.mun || "—")}</td><td>${esc(st.ams.map((a) => a.cultivar || a.rotulo).join(", ") || "—")}</td><td class="n">${st.done}/${st.tot}</td><td>${esc(st.eq.join(", ") || v.criadoPor || "—")}</td><td class="n"><b>${fmt(sc, 1)}</b></td><td class="n">${fmt(km, 0)}</td>
-      <td><button class="btn sm" type="button" data-open-v="${esc(v.id)}">Abrir</button> <button class="btn sm danger ghost" type="button" data-del-v="${esc(v.id)}">Excluir</button></td></tr>`).join("")}
+      <td style="white-space:nowrap"><button class="btn sm pri" type="button" data-rel-v="${esc(v.id)}">Relatório</button> <button class="btn sm" type="button" data-open-v="${esc(v.id)}">Editar</button> <button class="btn sm danger ghost" type="button" data-del-v="${esc(v.id)}">Excluir</button></td></tr>`).join("")}
   </tbody></table>`;
 }
 function excluirVisita(vid) {
@@ -2733,6 +2826,10 @@ document.addEventListener("click", async (e) => {
   if (d.openV) { S.nav = { scr: "visita", vid: d.openV, aid: null, pt: 0 }; if (curView() !== "coleta") go("coleta"); else showScr("visita"); }
   if (d.start) { const p = S.c.propriedades[d.start]; if (p) novaVisita({ id: d.start, ...p }); }
   if (d.openAm) { S.nav.aid = d.openAm; S.nav.pt = 0; showScr("am"); }
+  if (d.relV) { S.relV = d.relV; renderVisitaRel(d.relV); window.scrollTo({ top: 0 }); }
+  if (t.id === "vrel-voltar") { S.relV = null; renderLista(); window.scrollTo({ top: 0 }); }
+  if (t.id === "vrel-print") window.print();
+  if (d.editAm) { const [vid, aid] = d.editAm.split("|"); S.nav = { scr: "am", vid, aid, pt: 0 }; lsSet("es2_nav", S.nav); go("coleta"); }
   if (d.back) showScr(d.back);
   if (d.copy) { try { await navigator.clipboard.writeText(d.copy); toast("Telefone copiado"); } catch { toast("Selecione o número para copiar"); } }
   if (d.pt !== undefined) goPt(+d.pt);
