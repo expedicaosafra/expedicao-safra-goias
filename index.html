@@ -156,10 +156,18 @@ main > section { position: relative; z-index: 1; }
 @media print {
   body > *:not(main), header, nav, .tabs, .band, .foot-site, .toast, .no-print, #vis-lista-wrap { display: none !important; }
   main, #v-visitas, #vrel { display: block !important; margin: 0 !important; padding: 0 !important; }
-  #vrel, #vrel * { color: #111 !important; background: #fff !important; box-shadow: none !important; }
-  #vrel .blk { border: 1px solid #bbb !important; break-inside: avoid; }
+  /* texto escuro em fundo branco, sem mexer no mapa (imagem de satélite) nem nas cores da legenda */
+  html, body, main, #v-visitas { background: #fff !important; }
+  #vrel { color: #111 !important; background: #fff !important; }
+  #vrel :is(.blk, .kpi, .vr-kv, .vr-kv dt, .vr-kv dd, table, thead, tbody, tr, th, td, h1, h2, h3, h4, p, figcaption, .vr-leg span, .eyebrow, .legend, .note, .l, .v, small, b, a) { color: #111 !important; background-color: transparent !important; box-shadow: none !important; }
+  #vrel .blk, #vrel .kpi { background: #fff !important; border: 1px solid #bbb !important; }
+  #vrel .vr-mapa { width: 100% !important; height: 430px !important; break-inside: avoid; }
+  #vrel .vr-mapa .leaflet-control-zoom { display: none !important; }
+  #vrel .kpis, #vrel tr, #vrel .vr-kv dt, #vrel .vr-kv dd, #vrel figure, #vrel .vr-leg { break-inside: avoid; }
+  #vrel h2, #vrel h3, #vrel h4 { break-after: avoid; }
+  #vrel #vr-mapa-blk { break-inside: avoid; }
   .vr-fotos { grid-template-columns: repeat(4, 1fr); }
-  .vr-fotos figure { break-inside: avoid; }
+  * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
 }
 .row-aviso { display: block; margin-bottom: 4px; color: var(--warn, #9a5b00); font-weight: 600; }
 #ins-sug li b { display: block; font-weight: 600; }
@@ -1930,7 +1938,7 @@ function renderVisitaRel(vid) {
   const estresse = { nenhum: "Não ocorreu", hidrico: "Hídrico", termico: "Térmico", ambos: "Hídrico e térmico" };
   const vendeu = { nao: "Não vendeu", parcial: "Vendeu parte", total: "Vendeu toda a produção" };
   const fone = foneWpp(v.telefone);
-  const foto = (id, cap) => { const th = S.thumbs[id]; if (!th) loadThumb(id); return `<figure>${th ? `<img src="${esc(th)}" alt="${esc(cap)}" data-foto="${esc(id)}" data-cap="${esc(cap)}" loading="lazy">` : `<div class="sem">${S.thumbMiss.has(id) ? "foto ainda no aparelho de quem coletou" : "carregando…"}</div>`}<figcaption>${esc(cap)}</figcaption></figure>`; };
+  const foto = (id, cap) => { const th = S.thumbs[id]; if (!th) loadThumb(id); return `<figure>${th ? `<img src="${esc(th)}" alt="${esc(cap)}" data-foto="${esc(id)}" data-cap="${esc(cap)}">` : `<div class="sem">${S.thumbMiss.has(id) ? "foto ainda no aparelho de quem coletou" : "carregando…"}</div>`}<figcaption>${esc(cap)}</figcaption></figure>`; };
 
   const talhoes = ams.map((a) => {
     const pts = pontosDe(a.id), c = calc(amView(a.id)), veg = a.fase === "vegetativo";
@@ -1969,7 +1977,7 @@ function renderVisitaRel(vid) {
       <div class="kpi"><span class="l">Pontos medidos</span><span class="v">${st.done}<small> de ${st.tot}</small></span></div>
       <div class="kpi"><span class="l">Produtividade média</span><span class="v">${fmt(mean(scs), 1)}<small>sc/ha</small></span></div>
       <div class="kpi"><span class="l">Fotos</span><span class="v">${todasFotos.length}</span></div></div>
-    ${geo.pts.length || geo.fz ? `<div class="blk" style="margin-top:14px"><div class="blk-h"><h2>Localização dos pontos</h2><span class="note">imagem de satélite · ${geo.pts.length} ponto(s) com coordenadas</span></div>
+    ${geo.pts.length || geo.fz ? `<div class="blk" id="vr-mapa-blk" style="margin-top:14px"><div class="blk-h"><h2>Localização dos pontos</h2><span class="note">imagem de satélite · ${geo.pts.length} ponto(s) com coordenadas</span></div>
       <div id="vr-mapa-slot"></div>
       <div class="vr-leg">${legendaMapa(geo)}</div>
       ${geo.semCoord ? `<p class="legend" style="margin:6px 0 0">${geo.semCoord} ponto(s) lançado(s) sem coordenadas não aparecem no mapa.</p>` : ""}</div>` : `<p class="legend" style="margin-top:12px">Nenhuma coordenada registrada nesta visita, por isso não há mapa.</p>`}
@@ -2017,6 +2025,24 @@ async function atualizarMapaVi() {
     if (map) S.viMapa = { vid, sig: geo.sig, map };
   } finally { S.viOcupado = false; if (S.viDeNovo) { S.viDeNovo = false; atualizarMapaVi(); } }
 }
+// impressão / PDF do relatório: ajusta o mapa à largura da folha A4 e espera as imagens de satélite e as fotos carregarem
+async function imprimirRelatorio(btn) {
+  const txt = btn.textContent; btn.disabled = true; btn.textContent = "Preparando…";
+  try {
+    const m = S.relMapa;
+    if (m && m.map) {
+      m.el.style.width = "700px"; m.el.style.height = "430px";
+      m.map.invalidateSize(); if (m.map._limites) m.map.fitBounds(m.map._limites, { padding: [40, 40], maxZoom: 18 });
+      const t0 = Date.now();
+      await new Promise((ok_) => { const ver = () => { let carregando = false; m.map.eachLayer((l) => { if (l.isLoading && l.isLoading()) carregando = true; }); if (!carregando || Date.now() - t0 > 6000) ok_(); else setTimeout(ver, 200); }; setTimeout(ver, 300); });
+    }
+    await Promise.all([...document.querySelectorAll("#vrel img")].map((im) => im.complete ? 0 : new Promise((r) => { im.onload = im.onerror = r; setTimeout(r, 4000); })));
+    window.print();
+  } finally {
+    btn.disabled = false; btn.textContent = txt;
+    const m = S.relMapa; if (m && m.map) { m.el.style.width = ""; m.el.style.height = ""; m.map.invalidateSize(); if (m.map._limites) m.map.fitBounds(m.map._limites, { padding: [40, 40], maxZoom: 18 }); }
+  }
+}
 // mapa com imagem de satélite (Leaflet + Esri World Imagery, sem chave) e as coordenadas coletadas
 const CORES_TALHAO = ["#ffd23f", "#4dd0e1", "#ff7f50", "#b388ff", "#76ff03", "#ff4081", "#ffab40", "#18ffff"];
 const corTalhao = (i) => CORES_TALHAO[i % CORES_TALHAO.length];
@@ -2045,6 +2071,7 @@ async function montarMapaVisita(vid, el, geo) {
       .bindTooltip(`P${p.n}`, { permanent: true, direction: "right", offset: [8, 0], className: "vr-tip" })
       .bindPopup(`<b>${esc(a.rotulo || "Talhão")} · ponto ${p.n}</b>${a.cultivar ? "<br>" + esc(a.cultivar) : ""}${med ? "<br>" + esc(med) : ""}${oc ? "<br>" + esc(oc) : ""}${p.obs ? "<br><i>" + esc(p.obs) + "</i>" : ""}<br>${co(lat)}, ${co(lon)}${p.geoAcc ? ` · precisão ${fmt(num(p.geoAcc), 0)} m` : ""}`);
   });
+  map._limites = lim.length === 1 ? L.latLng(lim[0]).toBounds(400) : lim;
   if (lim.length === 1) map.setView(lim[0], 16); else map.fitBounds(lim, { padding: [40, 40], maxZoom: 18 });
   L.control.scale({ imperial: false }).addTo(map);
   return map;
@@ -2920,7 +2947,7 @@ document.addEventListener("click", async (e) => {
   if (d.openAm) { S.nav.aid = d.openAm; S.nav.pt = 0; showScr("am"); }
   if (d.relV) { S.relV = d.relV; renderVisitaRel(d.relV); window.scrollTo({ top: 0 }); }
   if (t.id === "vrel-voltar") { S.relV = null; if (S.relMapa) { S.relMapa.map.remove(); S.relMapa = null; } renderLista(); window.scrollTo({ top: 0 }); }
-  if (t.id === "vrel-print") window.print();
+  if (t.id === "vrel-print") imprimirRelatorio(t);
   if (d.editAm) { const [vid, aid] = d.editAm.split("|"); S.nav = { scr: "am", vid, aid, pt: 0 }; lsSet("es2_nav", S.nav); go("coleta"); }
   if (d.back) showScr(d.back);
   if (d.copy) { try { await navigator.clipboard.writeText(d.copy); toast("Telefone copiado"); } catch { toast("Selecione o número para copiar"); } }
