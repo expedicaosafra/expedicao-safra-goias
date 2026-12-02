@@ -488,7 +488,7 @@ body:not([data-scr="am"]) .mbar, body:not([data-view="coleta"]) .mbar { display:
       <div class="mast"><span class="brush sm">Edição Safra 2026/27</span><div>
         <div class="eyebrow">Coleta de produtividade</div>
         <h1>Escolha a fazenda</h1>
-        <p class="lede">Toque em <b>Lançar nesta fazenda</b>. Se outra equipe já começou a visita, você entra nela e lança as suas amostragens.</p></div></div>
+        <p class="lede">Toque em <b>Lançar nesta fazenda</b>. Se outra equipe já começou a visita, você entra nela e lança os seus talhões.</p></div></div>
       <div class="bar-filters">
         <div class="fld" style="flex:1;min-width:200px"><label for="h_busca">Buscar fazenda</label><input id="h_busca" placeholder="Nome da fazenda, produtor ou município"></div>
         <button class="btn" id="btn-nova" type="button">+ Cadastrar fazenda</button>
@@ -507,10 +507,10 @@ body:not([data-scr="am"]) .mbar, body:not([data-view="coleta"]) .mbar { display:
       <p class="legend" id="vi-equipes"></p>
       <div class="ficha" style="margin-top:14px">
         <div class="sec">
-          <div class="sec-h"><h2>Amostragens</h2><span class="tag">talhões</span></div>
-          <p class="legend" style="margin:0">Faça uma amostragem (4 pontos) para cada cultivar ou data de plantio diferente nesta fazenda.</p>
-          <div class="cards" id="vi-amostragens" data-empty="Nenhuma amostragem ainda."></div>
-          <div class="am-tools"><button type="button" class="btn pri" id="btn-nova-am">+ Nova amostragem (outra cultivar ou data de plantio)</button></div>
+          <div class="sec-h"><h2>Talhões</h2><span class="tag">amostragem</span></div>
+          <p class="legend" style="margin:0">Cadastre um talhão para cada cultivar ou data de plantio diferente nesta fazenda. Em cada talhão, colete 4 pontos de 1 m.</p>
+          <div class="cards" id="vi-amostragens" data-empty="Nenhum talhão ainda."></div>
+          <div class="am-tools"><button type="button" class="btn pri" id="btn-nova-am">+ Novo talhão (outra cultivar ou data de plantio)</button></div>
         </div>
 
         <details class="geral" id="vi-geral">
@@ -585,7 +585,7 @@ body:not([data-scr="am"]) .mbar, body:not([data-view="coleta"]) .mbar { display:
     <!-- Tela 3: amostragem -->
     <div id="scr-am" hidden>
       <button class="btn sm ghost back" type="button" data-back="visita" id="am-back">← Visita</button>
-      <div class="eyebrow" id="am-eyebrow">Amostragem</div>
+      <div class="eyebrow" id="am-eyebrow">Talhão</div>
       <div class="fase-row">
         <input id="a_rotulo" class="title-in" data-bind="a.rotulo" aria-label="Identificação do talhão" placeholder="Talhão 1">
         <div class="seg" role="group" aria-label="Fase da lavoura">
@@ -657,7 +657,7 @@ body:not([data-scr="am"]) .mbar, body:not([data-view="coleta"]) .mbar { display:
             </div>
             <p class="legend" id="col-info" style="margin:0"></p>
           </details>
-          <div class="danger-zone"><button type="button" class="btn sm ghost danger" id="btn-del-am">Excluir amostragem</button></div>
+          <div class="danger-zone"><button type="button" class="btn sm ghost danger" id="btn-del-am">Excluir talhão</button></div>
         </div>
         <aside class="calc" id="calc" aria-live="polite"></aside>
       </div>
@@ -1468,7 +1468,7 @@ function visitStats(vid) {
 function visitCard(v) {
   const st = visitStats(v.id); if (v.criadoPor && !st.eq.includes(v.criadoPor)) st.eq.unshift(v.criadoPor);
   return `<div class="card ${v.id === S.nav.vid ? "on" : ""}"><h3><span>${esc(v.prop || "Visita sem nome")}</span><span class="pill ${st.tot && st.done >= st.tot ? "ok" : "run"}">${st.done}/${st.tot} pontos</span></h3>
-    <div class="m">${esc(v.mun || "—")} · ${fmtDate(v.data)} · ${st.ams.length} amostragem${st.ams.length === 1 ? "" : "ns"}</div>
+    <div class="m">${esc(v.mun || "—")} · ${fmtDate(v.data)} · ${st.ams.length} ${st.ams.length === 1 ? "talhão" : "talhões"}</div>
     ${st.eq.length ? `<div class="m">Equipes: ${esc(st.eq.join(", "))}</div>` : ""}
     <div class="r"><button class="btn sm pri" type="button" data-open-v="${esc(v.id)}">Entrar na visita</button></div></div>`;
 }
@@ -1543,11 +1543,11 @@ function renderVisitaDyn() {
     const pts = pontosDe(a.id), done = pts.filter((p) => ptDone(p, a.fase)).length, c = calc(amView(a.id)), veg = a.fase === "vegetativo";
     const falta = [!a.cultivar && "cultivar", !a.dataPlantio && "data de plantio", ...pts.flatMap((p) => faltaQual(p).map((x) => `${x} no P${p.n}`))].filter(Boolean);
     const eq = [...new Set(pts.map((p) => p.equipe).filter(Boolean))];
-    return `<div class="card"><h3><span>${esc(a.rotulo || "Amostragem")}</span><span class="pill ${veg ? "veg" : "rep"}">${veg ? "Vegetativo" : "Reprodutivo"}</span></h3>
+    return `<div class="card"><h3><span>${esc(a.rotulo || "Talhão")}</span><span class="pill ${veg ? "veg" : "rep"}">${veg ? "Vegetativo" : "Reprodutivo"}</span></h3>
       <div class="m">${esc(a.cultivar || "cultivar não informada")} · plantio ${fmtDate(a.dataPlantio)}</div>
       <div class="r"><span class="big">${veg ? fmt(c.pop / 1000, 0) + " mil pl/ha" : fmt(c.sc, 1) + " sc/ha"}</span><span class="pill ${done >= nPts(a) ? "ok" : "run"}">${done}/${nPts(a)} pontos</span></div>
       ${falta.length ? `<div class="m">Falta: ${falta.join(", ")}</div>` : ""}${eq.length ? `<div class="m">Por: ${esc(eq.join(", "))}</div>` : ""}
-      <div class="r"><button class="btn sm pri" type="button" data-open-am="${esc(a.id)}">Abrir amostragem</button></div></div>`;
+      <div class="r"><button class="btn sm pri" type="button" data-open-am="${esc(a.id)}">Abrir talhão</button></div></div>`;
   }).join("");
   renderGeo("v"); renderMercado(); renderRelatorio();
   const falta = [!v.prop && "nome", !v.mun && "município", !v.vendeu && "comercialização", !v.entrega && "cidade de entrega", (!v.doenca || !v.praga || !v.estresse) && "doenças/pragas/estresse"].filter(Boolean);
@@ -1632,7 +1632,7 @@ function renderAmDyn() {
   try { renderColheita(A(), calc(amView(S.nav.aid))); } catch {}
   const a = A(), v = S.c.visitas[a.visitaId] || {}, p = P();
   $("#am-back").textContent = "← " + (v.prop || "Visita");
-  $("#am-eyebrow").textContent = [v.prop, v.mun, a.cultivar].filter(Boolean).join(" · ") || "Amostragem";
+  $("#am-eyebrow").textContent = [v.prop, v.mun, a.cultivar].filter(Boolean).join(" · ") || "Talhão";
   setFaseUI(a.fase || "reprodutivo");
   $$("#pt-tags [data-tag]").forEach((b) => b.setAttribute("aria-pressed", String((p.tags || []).includes(b.dataset.tag))));
   $("#pt-who").textContent = p.equipe ? `Lançado por ${p.equipe} · ${ago(p.atualizadoEm || 0)}` : "";
@@ -1913,7 +1913,7 @@ function renderFazendas() {
   const admin = isMaster();
   $("#fz-acesso").textContent = admin ? "" : "A importação de planilha e a edição das fazendas ficam com o administrador. Você pode consultar a lista e cadastrar uma fazenda que não esteja nela.";
   $("#fz-imp").hidden = !admin; $("#fz-eq").hidden = true; $("#fz-ordem-f").hidden = $("#fz-rota-f").hidden = !admin;
-  const fa = $("#fz-after"); fa.hidden = !S.after; fa.textContent = S.after === "cu" ? "Cadastre a fazenda. Ao salvar, a entrevista de custo é aberta." : "Cadastre a fazenda. Ao salvar, a visita é aberta para você lançar as amostragens.";
+  const fa = $("#fz-after"); fa.hidden = !S.after; fa.textContent = S.after === "cu" ? "Cadastre a fazenda. Ao salvar, a entrevista de custo é aberta." : "Cadastre a fazenda. Ao salvar, a visita é aberta para você lançar os talhões.";
   const q = norm($("#fz_q").value);
   const vis = new Map(); Object.values(S.c.visitas).forEach((v) => { if (v.propriedadeId) vis.set(v.propriedadeId, v.data); });
   const props = Object.entries(S.c.propriedades).map(([id, p]) => ({ id, ...p })).filter((p) => !q || norm([p.nome, p.proprietario, p.municipio].join(" ")).includes(q))
@@ -2793,7 +2793,7 @@ document.addEventListener("click", async (e) => {
       msg.textContent = "";
     } catch (err) { msg.textContent = err?.name === "AbortError" ? "" : "Não foi possível abrir o compartilhamento. Use Copiar texto."; }
   }
-  if (t.id === "btn-del-am" && armed(t)) { t.textContent = "Excluir amostragem"; excluirAmostragem(S.nav.aid); S.nav.aid = null; showScr("visita"); toast("Amostragem excluída"); }
+  if (t.id === "btn-del-am" && armed(t)) { t.textContent = "Excluir talhão"; excluirAmostragem(S.nav.aid); S.nav.aid = null; showScr("visita"); toast("Talhão excluído"); }
   if (t.id === "btn-del-visita" && armed(t)) { t.textContent = "Excluir visita"; excluirVisita(S.nav.vid); S.nav = { scr: "home" }; showScr("home"); toast("Visita excluída"); }
   if (d.delV && armed(t)) { excluirVisita(d.delV); toast("Visita excluída"); renderLista(); }
   if (t.id === "fz-save") fzSalvar();
