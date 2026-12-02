@@ -1977,10 +1977,11 @@ function renderVisitaRel(vid) {
       <div class="kpi"><span class="l">Pontos medidos</span><span class="v">${st.done}<small> de ${st.tot}</small></span></div>
       <div class="kpi"><span class="l">Produtividade média</span><span class="v">${fmt(mean(scs), 1)}<small>sc/ha</small></span></div>
       <div class="kpi"><span class="l">Fotos</span><span class="v">${todasFotos.length}</span></div></div>
-    ${geo.pts.length || geo.fz ? `<div class="blk" id="vr-mapa-blk" style="margin-top:14px"><div class="blk-h"><h2>Localização dos pontos</h2><span class="note">imagem de satélite · ${geo.pts.length} ponto(s) com coordenadas</span></div>
+    ${geo.pts.length || geo.fz ? `<div class="blk" id="vr-mapa-blk" style="margin-top:14px"><div class="blk-h"><h2>Localização dos pontos</h2><span class="note">imagem de satélite · ${geo.pts.length} ponto(s) no mapa</span></div>
       <div id="vr-mapa-slot"></div>
       <div class="vr-leg">${legendaMapa(geo)}</div>
-      ${geo.semCoord ? `<p class="legend" style="margin:6px 0 0">${geo.semCoord} ponto(s) lançado(s) sem coordenadas não aparecem no mapa.</p>` : ""}</div>` : `<p class="legend" style="margin-top:12px">Nenhuma coordenada registrada nesta visita, por isso não há mapa.</p>`}
+      ${geo.semCoord ? `<p class="legend" style="margin:6px 0 0">${geo.semCoord} ponto(s) lançado(s) sem coordenadas não aparecem no mapa.</p>` : ""}
+      ${geo.longe.length ? `<p class="legend need-msg" style="margin:6px 0 0">${avisoLonge(geo)}</p>` : ""}</div>` : `<p class="legend" style="margin-top:12px">Nenhuma coordenada registrada nesta visita, por isso não há mapa.</p>`}
     <div class="blk" style="margin-top:14px"><div class="blk-h"><h2>Fazenda</h2></div>
       ${kv([["Propriedade", t(v.prop)], ["Produtor", t(v.proprietario)], ["Telefone", v.telefone ? t(v.telefone) + (fone ? `<span class="no-print"> · <a href="https://wa.me/${fone}" target="_blank" rel="noopener">WhatsApp</a></span>` : "") : ""], ["Município", t(v.mun)], ["Região SENAR", t(reg)], ["Localização da fazenda", hasXY(v) ? mapa(v.lat, v.lon) : ""], ["Data da visita", fmtDate(v.data)], ["Histórico produtivo da área", t(v.historico)], ["2ª safra", v.segunda ? simNao(v.segunda) + (v.culturaSeg ? " · " + t(v.culturaSeg) : "") : ""]])}</div>
     <div class="blk" style="margin-top:14px"><div class="blk-h"><h2>Lavoura</h2></div>
@@ -1997,22 +1998,31 @@ function renderVisitaRel(vid) {
   const el = document.createElement("div"); el.className = "vr-mapa"; el.id = "vr-mapa"; slot.replaceWith(el);
   montarMapaVisita(vid, el, geo).then((map) => { if (map) S.relMapa = { vid, el, map, sig: geo.sig }; });
 }
+const RAIO_FAZENDA_KM = 10;
 function geoVisita(vid) {
   const v = S.c.visitas[vid] || {}, ams = amsDe(vid);
   const geo = { fz: hasXY(v) ? { lat: +v.lat, lon: +v.lon } : null, pts: [], semCoord: 0, ams };
   ams.forEach((a, i) => pontosDe(a.id).forEach((p) => { if (hasXY(p)) geo.pts.push({ aid: a.id, i, lat: +p.lat, lon: +p.lon, p, a }); else if (ptDone(p, a.fase)) geo.semCoord++; }));
+  // só entra no mapa o que está na área da fazenda: pontos a mais de RAIO_FAZENDA_KM da coordenada da fazenda
+  // (ou da mediana dos pontos, se a fazenda não tiver coordenada) ficam fora e aparecem num aviso
+  const med = (xs) => { const o = xs.slice().sort((x, y) => x - y); return o[Math.floor(o.length / 2)]; };
+  const ref = geo.fz || (geo.pts.length ? { lat: med(geo.pts.map((g) => g.lat)), lon: med(geo.pts.map((g) => g.lon)) } : null);
+  geo.longe = [];
+  if (ref) geo.pts = geo.pts.filter((g) => { const km = haversine(ref, g); if (km > RAIO_FAZENDA_KM) { geo.longe.push({ ...g, km }); return false; } return true; });
+  geo.multi = new Set(geo.pts.map((g) => g.aid)).size > 1;
   geo.sig = JSON.stringify([geo.fz, geo.pts.map((g) => [g.aid, g.i, g.p.n, g.lat, g.lon, g.p.plantas, g.p.vagens, g.p.obs, (g.p.tags || []).join()])]);
   return geo;
 }
 const legendaMapa = (geo) => (geo.fz ? `<span><i style="background:#fff;border-color:#111"></i>Fazenda</span>` : "") +
-  geo.ams.map((a, i) => geo.pts.some((g) => g.aid === a.id) ? `<span><i style="background:${corTalhao(i)}"></i>${esc(a.rotulo || "Talhão " + (i + 1))}${a.cultivar ? " · " + esc(a.cultivar) : ""}</span>` : "").join("");
+  geo.ams.map((a, i) => geo.pts.some((g) => g.aid === a.id) ? `<span><i style="background:${corTalhao(i)}"></i>${geo.multi ? `<b>T${i + 1}</b> ` : ""}${esc(a.rotulo || "Talhão " + (i + 1))}${a.cultivar ? " · " + esc(a.cultivar) : ""}</span>` : "").join("");
+const avisoLonge = (geo, html = true) => geo.longe.length ? `Fora do mapa por estar a mais de ${RAIO_FAZENDA_KM} km da fazenda (confira o GPS): ${geo.longe.map((g) => `${(html ? esc : String)(g.a.rotulo || "Talhão")} · P${g.p.n} (${fmt(g.km, 0)} km)`).join("; ")}.` : "";
 // mapa da coleta dentro da tela da visita (só monta quando a pessoa abre o bloco, para não gastar internet no campo)
 async function atualizarMapaVi() {
   const vid = S.nav.vid, box = $("#vi-mapa-box"), det = $("#vi-mapa"); if (!vid || !box) return;
   const geo = geoVisita(vid), n = geo.pts.length;
   $("#vi-mapa-sum").textContent = n || geo.fz ? `${n} ponto(s) com coordenada${geo.fz ? " · fazenda marcada" : ""} · toque para ver no satélite` : "nenhuma coordenada ainda";
   $("#vi-mapa-leg").innerHTML = legendaMapa(geo);
-  $("#vi-mapa-info").textContent = [!(n || geo.fz) && "Capture o GPS nos pontos (ou na fazenda) para aparecerem aqui.", geo.semCoord && `${geo.semCoord} ponto(s) lançado(s) sem coordenada não aparecem no mapa.`, !navigator.onLine && "Sem internet: os pontos aparecem, mas a imagem de satélite só carrega com sinal."].filter(Boolean).join(" ");
+  $("#vi-mapa-info").textContent = [!(n || geo.fz) && "Capture o GPS nos pontos (ou na fazenda) para aparecerem aqui.", geo.semCoord && `${geo.semCoord} ponto(s) lançado(s) sem coordenada não aparecem no mapa.`, avisoLonge(geo, false), !navigator.onLine && "Sem internet: os pontos aparecem, mas a imagem de satélite só carrega com sinal."].filter(Boolean).join(" ");
   box.hidden = !(n || geo.fz);
   if (!det.open || box.hidden) return;
   if (S.viMapa && S.viMapa.vid === vid && S.viMapa.sig === geo.sig) { S.viMapa.map.invalidateSize(); return; }
@@ -2068,7 +2078,7 @@ async function montarMapaVisita(vid, el, geo) {
     const med = [ok(num(p.plantas)) && `${p.plantas} plantas/m`, ok(num(p.vagens)) && `${p.vagens} vagens/planta`, ok(num(p.altura)) && `altura ${p.altura} cm`].filter(Boolean).join(" · ");
     const oc = (p.tags || []).map((tg) => { const q = QUAIS.find(([x]) => x === tg); return q && p[q[1]] ? `${tg}: ${p[q[1]]}` : tg; }).join("; ");
     L.circleMarker([lat, lon], { radius: 8, color: "#111", weight: 2, fillColor: corTalhao(i), fillOpacity: 1 }).addTo(map)
-      .bindTooltip(`P${p.n}`, { permanent: true, direction: "right", offset: [8, 0], className: "vr-tip" })
+      .bindTooltip(geo.multi ? `T${i + 1}·P${p.n}` : `P${p.n}`, { permanent: true, direction: "right", offset: [8, 0], className: "vr-tip" })
       .bindPopup(`<b>${esc(a.rotulo || "Talhão")} · ponto ${p.n}</b>${a.cultivar ? "<br>" + esc(a.cultivar) : ""}${med ? "<br>" + esc(med) : ""}${oc ? "<br>" + esc(oc) : ""}${p.obs ? "<br><i>" + esc(p.obs) + "</i>" : ""}<br>${co(lat)}, ${co(lon)}${p.geoAcc ? ` · precisão ${fmt(num(p.geoAcc), 0)} m` : ""}`);
   });
   map._limites = lim.length === 1 ? L.latLng(lim[0]).toBounds(400) : lim;
