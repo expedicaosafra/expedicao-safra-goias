@@ -144,6 +144,13 @@ main > section { position: relative; z-index: 1; }
 .vr-fotos img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; cursor: zoom-in; display: block; background: var(--field-soft); }
 .vr-fotos figcaption { font-size: 12px; color: var(--muted); margin-top: 3px; }
 .vr-fotos .sem { aspect-ratio: 4 / 3; display: grid; place-items: center; font-size: 12px; color: var(--muted); border: 1px dashed var(--line); border-radius: 6px; text-align: center; padding: 6px; }
+.vr-mapa { height: 420px; border-radius: 8px; overflow: hidden; background: #1d2a1f; }
+@media (max-width: 600px) { .vr-mapa { height: 320px; } }
+.vr-leg { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: 13px; }
+.vr-leg span { display: inline-flex; align-items: center; gap: 6px; }
+.vr-leg i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid #111; display: inline-block; }
+.leaflet-tooltip.vr-tip { background: rgba(0,0,0,.72); color: #fff; border: 0; box-shadow: none; font-weight: 700; font-size: 11px; padding: 1px 5px; }
+.leaflet-tooltip.vr-tip::before { display: none; }
 .vr-tal { border-top: 3px solid var(--leaf, #3c7a3e); padding-top: 12px; margin-top: 18px; }
 .vr-tal:first-of-type { margin-top: 0; }
 @media print {
@@ -1902,6 +1909,11 @@ function renderVisitaRel(vid) {
   const st = visitStats(vid), ams = amsDe(vid), m = mercado(v), reg = v.reg || REGIAO_SENAR[v.mun] || "";
   const scs = ams.filter((a) => a.fase !== "vegetativo").map((a) => calc(amView(a.id)).sc).filter(ok);
   const todasFotos = ams.flatMap((a) => pontosDe(a.id).flatMap((p) => p.fotos || []));
+  const geo = { fz: hasXY(v) ? { lat: +v.lat, lon: +v.lon } : null, pts: [], semCoord: 0 };
+  ams.forEach((a, i) => pontosDe(a.id).forEach((p) => { if (hasXY(p)) geo.pts.push({ aid: a.id, i, lat: +p.lat, lon: +p.lon, p, a }); else if (ptDone(p, a.fase)) geo.semCoord++; }));
+  if (S.relMapa && S.relMapa.vid !== vid) { S.relMapa.map.remove(); S.relMapa = null; }
+  const mapaAntigo = S.relMapa && S.relMapa.vid === vid ? S.relMapa : null;
+  if (mapaAntigo) mapaAntigo.el.remove();
   const kv = (pares) => `<dl class="vr-kv">${pares.filter(([, x]) => x !== undefined && x !== null && x !== "" && x !== "—").map(([l, x]) => `<dt>${esc(l)}</dt><dd>${x}</dd>`).join("") || "<dt>—</dt><dd>Nada informado</dd>"}</dl>`;
   const t = (x) => esc(x ?? "");
   const mapa = (lat, lon) => `<a href="https://www.google.com/maps?q=${+lat},${+lon}" target="_blank" rel="noopener">${co(lat)}, ${co(lon)}</a>`;
@@ -1948,6 +1960,10 @@ function renderVisitaRel(vid) {
       <div class="kpi"><span class="l">Pontos medidos</span><span class="v">${st.done}<small> de ${st.tot}</small></span></div>
       <div class="kpi"><span class="l">Produtividade média</span><span class="v">${fmt(mean(scs), 1)}<small>sc/ha</small></span></div>
       <div class="kpi"><span class="l">Fotos</span><span class="v">${todasFotos.length}</span></div></div>
+    ${geo.pts.length || geo.fz ? `<div class="blk" style="margin-top:14px"><div class="blk-h"><h2>Localização dos pontos</h2><span class="note">imagem de satélite · ${geo.pts.length} ponto(s) com coordenadas</span></div>
+      <div id="vr-mapa-slot"></div>
+      <div class="vr-leg">${geo.fz ? `<span><i style="background:#fff;border-color:#111"></i>Fazenda (sede/visita)</span>` : ""}${ams.map((a, i) => geo.pts.some((g) => g.aid === a.id) ? `<span><i style="background:${corTalhao(i)}"></i>${t(a.rotulo || "Talhão " + (i + 1))}${a.cultivar ? " · " + t(a.cultivar) : ""}</span>` : "").join("")}</div>
+      ${geo.semCoord ? `<p class="legend" style="margin:6px 0 0">${geo.semCoord} ponto(s) lançado(s) sem coordenadas não aparecem no mapa.</p>` : ""}</div>` : `<p class="legend" style="margin-top:12px">Nenhuma coordenada registrada nesta visita, por isso não há mapa.</p>`}
     <div class="blk" style="margin-top:14px"><div class="blk-h"><h2>Fazenda</h2></div>
       ${kv([["Propriedade", t(v.prop)], ["Produtor", t(v.proprietario)], ["Telefone", v.telefone ? t(v.telefone) + (fone ? `<span class="no-print"> · <a href="https://wa.me/${fone}" target="_blank" rel="noopener">WhatsApp</a></span>` : "") : ""], ["Município", t(v.mun)], ["Região SENAR", t(reg)], ["Localização da fazenda", hasXY(v) ? mapa(v.lat, v.lon) : ""], ["Data da visita", fmtDate(v.data)], ["Histórico produtivo da área", t(v.historico)], ["2ª safra", v.segunda ? simNao(v.segunda) + (v.culturaSeg ? " · " + t(v.culturaSeg) : "") : ""]])}</div>
     <div class="blk" style="margin-top:14px"><div class="blk-h"><h2>Lavoura</h2></div>
@@ -1957,6 +1973,45 @@ function renderVisitaRel(vid) {
     <div class="blk" style="margin-top:14px"><div class="blk-h"><h2>Talhões</h2><span class="note">${ams.length} talhão(ões)</span></div>
       ${talhoes || `<p class="legend">Nenhum talhão lançado nesta visita.</p>`}</div>
     <p class="legend" style="margin-top:12px">Gerado em ${new Date().toLocaleString("pt-BR")} · Estimativa pela metodologia Expedição Safra (1 m linear por ponto).</p>`;
+  const slot = $("#vr-mapa-slot");
+  if (!slot) { if (S.relMapa) { S.relMapa.map.remove(); S.relMapa = null; } return; }
+  const assinatura = JSON.stringify([geo.fz, geo.pts.map((g) => [g.aid, g.p.n, g.lat, g.lon])]);
+  if (mapaAntigo && mapaAntigo.sig === assinatura) { slot.replaceWith(mapaAntigo.el); mapaAntigo.map.invalidateSize(); return; }
+  if (mapaAntigo) { mapaAntigo.map.remove(); S.relMapa = null; }
+  const el = document.createElement("div"); el.className = "vr-mapa"; el.id = "vr-mapa"; slot.replaceWith(el);
+  montarMapaVisita(vid, el, geo, assinatura);
+}
+// mapa com imagem de satélite (Leaflet + Esri World Imagery, sem chave) e as coordenadas coletadas
+const CORES_TALHAO = ["#ffd23f", "#4dd0e1", "#ff7f50", "#b388ff", "#76ff03", "#ff4081", "#ffab40", "#18ffff"];
+const corTalhao = (i) => CORES_TALHAO[i % CORES_TALHAO.length];
+let leafletP = null;
+function libMapa() {
+  if (window.L) return Promise.resolve();
+  if (!leafletP) {
+    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "lib/leaflet/leaflet.css"; document.head.appendChild(css);
+    leafletP = carregarScript("lib/leaflet/leaflet.js").catch((e) => { leafletP = null; throw e; });
+  }
+  return leafletP;
+}
+async function montarMapaVisita(vid, el, geo, sig) {
+  try { await libMapa(); } catch { el.innerHTML = `<p class="legend" style="padding:12px">Não foi possível carregar o mapa. Verifique a internet.</p>`; return; }
+  if (!el.isConnected) return;
+  const map = L.map(el, { scrollWheelZoom: false, attributionControl: true });
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, maxNativeZoom: 18, attribution: "Imagens de satélite © Esri, Maxar, Earthstar Geographics" }).addTo(map);
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, maxNativeZoom: 18, opacity: 0.85 }).addTo(map);
+  const lim = [];
+  if (geo.fz) { lim.push([geo.fz.lat, geo.fz.lon]); L.circleMarker([geo.fz.lat, geo.fz.lon], { radius: 9, color: "#111", weight: 2, fillColor: "#fff", fillOpacity: 1 }).addTo(map).bindPopup(`<b>${esc(S.c.visitas[vid]?.prop || "Fazenda")}</b><br>Coordenada da fazenda<br>${co(geo.fz.lat)}, ${co(geo.fz.lon)}`); }
+  geo.pts.forEach(({ i, lat, lon, p, a }) => {
+    lim.push([lat, lon]);
+    const med = [ok(num(p.plantas)) && `${p.plantas} plantas/m`, ok(num(p.vagens)) && `${p.vagens} vagens/planta`, ok(num(p.altura)) && `altura ${p.altura} cm`].filter(Boolean).join(" · ");
+    const oc = (p.tags || []).map((tg) => { const q = QUAIS.find(([x]) => x === tg); return q && p[q[1]] ? `${tg}: ${p[q[1]]}` : tg; }).join("; ");
+    L.circleMarker([lat, lon], { radius: 8, color: "#111", weight: 2, fillColor: corTalhao(i), fillOpacity: 1 }).addTo(map)
+      .bindTooltip(`P${p.n}`, { permanent: true, direction: "right", offset: [8, 0], className: "vr-tip" })
+      .bindPopup(`<b>${esc(a.rotulo || "Talhão")} · ponto ${p.n}</b>${a.cultivar ? "<br>" + esc(a.cultivar) : ""}${med ? "<br>" + esc(med) : ""}${oc ? "<br>" + esc(oc) : ""}${p.obs ? "<br><i>" + esc(p.obs) + "</i>" : ""}<br>${co(lat)}, ${co(lon)}${p.geoAcc ? ` · precisão ${fmt(num(p.geoAcc), 0)} m` : ""}`);
+  });
+  if (lim.length === 1) map.setView(lim[0], 16); else map.fitBounds(lim, { padding: [40, 40], maxZoom: 18 });
+  L.control.scale({ imperial: false }).addTo(map);
+  S.relMapa = { vid, el, map, sig };
 }
 let relT = null;
 const agendarRel = () => { clearTimeout(relT); relT = setTimeout(() => { if (S.relV && curView() === "visitas") renderVisitaRel(S.relV); }, 300); };
@@ -2827,7 +2882,7 @@ document.addEventListener("click", async (e) => {
   if (d.start) { const p = S.c.propriedades[d.start]; if (p) novaVisita({ id: d.start, ...p }); }
   if (d.openAm) { S.nav.aid = d.openAm; S.nav.pt = 0; showScr("am"); }
   if (d.relV) { S.relV = d.relV; renderVisitaRel(d.relV); window.scrollTo({ top: 0 }); }
-  if (t.id === "vrel-voltar") { S.relV = null; renderLista(); window.scrollTo({ top: 0 }); }
+  if (t.id === "vrel-voltar") { S.relV = null; if (S.relMapa) { S.relMapa.map.remove(); S.relMapa = null; } renderLista(); window.scrollTo({ top: 0 }); }
   if (t.id === "vrel-print") window.print();
   if (d.editAm) { const [vid, aid] = d.editAm.split("|"); S.nav = { scr: "am", vid, aid, pt: 0 }; lsSet("es2_nav", S.nav); go("coleta"); }
   if (d.back) showScr(d.back);
