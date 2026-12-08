@@ -1068,6 +1068,7 @@ function calc(v, P = S.params) {
     r.raiz = mean(am.map((a) => num(a.raiz)));
     r.entrenos = mean(am.map((a) => num(a.entrenos)));
     r.ramos = mean(am.map((a) => num(a.ramos)));
+    r.clorofila = mean(am.map((a) => num(a.clorofila)));
     return r;
   }
   // arquitetura da planta (opcional na fase reprodutiva): ajuda a ler estresse
@@ -1376,7 +1377,7 @@ const ptDone = (p, fase) => p && ok(num(p.plantas)) && (fase === "vegetativo" ||
 const amView = (aid) => { const a = S.c.amostragens[aid] || {}; return { fase: a.fase || "reprodutivo", espacamento: a.espacamento, pmg: a.pmg, estadio: a.estadio, amostras: pontosDe(aid) }; };
 function sampleFields(fase) {
   return fase === "vegetativo"
-    ? [["plantas", "Plantas/m"], ["altura", "Altura (cm)"], ["raiz", "Raiz (cm)"], ["entrenos", "Nº entrenós"], ["ramos", "Ramos/planta (opc.)"]]
+    ? [["plantas", "Plantas/m"], ["altura", "Altura (cm)"], ["raiz", "Raiz (cm)"], ["entrenos", "Nº entrenós"], ["ramos", "Ramos/planta (opc.)"], ["clorofila", "Clorofila (média das leituras, opc.)"]]
     : [["plantas", "Plantas/m"], ["vagens", "Vagens/planta"], ["gpv", "Grãos/vagem (opc.)"], ["altura", "Altura (cm, opc.)"], ["nos", "Nós na haste principal (opc.)"], ["ramos", "Ramos/planta (opc.)"]];
 }
 function writePonto(data, aid = S.nav.aid, n = (S.nav.pt || 0) + 1) {
@@ -1692,6 +1693,14 @@ function renderAmDyn() {
   renderPts(); renderCalc(); renderFotos(); renderGeo("p"); renderQuais();
 }
 function goPt(i) { S.nav.pt = Math.max(0, Math.min(nPts() - 1, i)); lsSet("es2_nav", S.nav); renderPonto(); renderAmDyn(); }
+// Sem vagens formadas, a metodologia não estima produtividade: usa-se a que o produtor informa
+// (esperada para esta safra; se não houver, a da safra passada).
+function prodInformada(a) {
+  const e = num(a?.prodEsp), pp = num(a?.prodPassada);
+  if (ok(e) && e > 0) return { sc: e, origem: "esperada pelo produtor" };
+  if (ok(pp) && pp > 0) return { sc: pp, origem: "safra passada, informada pelo produtor" };
+  return { sc: NaN, origem: "" };
+}
 function renderCalc() {
   if (!S.c.amostragens[S.nav.aid]) return;
   const v = amView(S.nav.aid), c = calc(v), nP = nPts(), P_ = S.params;
@@ -1699,7 +1708,8 @@ function renderCalc() {
   const note = `<div class="sync-note">Tudo é salvo automaticamente neste aparelho e enviado quando houver sinal. ${c.n} de ${nP} pontos com estande.</div>`;
   if (v.fase === "vegetativo") {
     $("#calc").innerHTML = `<div class="calc-hero"><span class="eyebrow" style="color:inherit;opacity:.8">População estimada</span><span class="big">${fmt(c.pop / 1000, 0)}<small>mil pl/ha</small></span><span class="sub">${c.n} de ${nP} pontos · estádio ${esc(v.estadio || "—")}</span></div>
-      <table>${row("Espaçamento (m)", "informado", fmt(c.esp, 2))}${row("Nº médio plantas/m", "média dos pontos", fmt(c.plantasM, 1))}${row("Metro linear em 1 ha", "10.000 ÷ espaçamento", fmt(c.mlHa, 0))}${row("População (pl/ha)", "plantas/m × mL/ha", fmt(c.pop, 0), 1)}${row("Plantas por m²", "população ÷ 10.000", fmt(c.plM2, 1))}${row("Altura média (cm)", "média dos pontos", fmt(c.altura, 1))}${row("Comprimento de raiz (cm)", "média dos pontos", fmt(c.raiz, 1))}${row("Nº médio de entrenós", "média dos pontos", fmt(c.entrenos, 1))}</table>${note}`;
+      <table>${row("Espaçamento (m)", "informado", fmt(c.esp, 2))}${row("Nº médio plantas/m", "média dos pontos", fmt(c.plantasM, 1))}${row("Metro linear em 1 ha", "10.000 ÷ espaçamento", fmt(c.mlHa, 0))}${row("População (pl/ha)", "plantas/m × mL/ha", fmt(c.pop, 0), 1)}${row("Plantas por m²", "população ÷ 10.000", fmt(c.plM2, 1))}${row("Altura média (cm)", "média dos pontos", fmt(c.altura, 1))}${row("Comprimento de raiz (cm)", "média dos pontos", fmt(c.raiz, 1))}${row("Nº médio de entrenós", "média dos pontos", fmt(c.entrenos, 1))}${ok(c.ramos) ? row("Ramos por planta", "média dos pontos", fmt(c.ramos, 1)) : ""}${ok(c.clorofila) ? row("Índice de clorofila", "média dos pontos", fmt(c.clorofila, 1)) : ""}</table>
+      ${(() => { const pi = prodInformada(S.c.amostragens[S.nav.aid]); return `<table>${row("Produtividade (sc/ha)", ok(pi.sc) ? pi.origem : "pergunte ao produtor", ok(pi.sc) ? fmt(pi.sc, 1) : "—", 1)}</table><div class="sync-note">Fase vegetativa: sem vagens formadas a metodologia não calcula produtividade. Vale a estimativa do produtor (campo “Produtividade esperada” do talhão). Volte na fase reprodutiva para medir.</div>`; })()}${note}`;
     $("#mbar-l").textContent = "População estimada"; $("#mbar-v").textContent = ok(c.pop) ? fmt(c.pop / 1000, 0) + " mil/ha" : "—";
   } else {
     $("#calc").innerHTML = `<div class="calc-hero"><span class="eyebrow" style="color:inherit;opacity:.8">Produtividade estimada corrigida</span><span class="big">${fmt(c.sc, 1)}<small>sc/ha</small></span><span class="sub">${fmt(c.corr, 0)} kg/ha · bruta ${fmt(c.scBruto, 1)} sc/ha · ${c.n} de ${nP} pontos</span></div>
@@ -1820,7 +1830,7 @@ function textoRelatorio() {
     const info = [a.dataPlantio && "plantio " + fmtDate(a.dataPlantio), a.estadio && "estádio " + a.estadio, a.areaTotal && fmt(num(a.areaTotal), 1) + " ha"].filter(Boolean).join(" · ");
     if (info) L.push(info);
     L.push(`${c.n} pontos amostrados · ${fmt(c.plantasM, 1)} plantas/m · população ${fmt(c.pop / 1000, 0)} mil plantas/ha`);
-    if (veg) L.push(`Altura média ${fmt(c.altura, 1)} cm · raiz ${fmt(c.raiz, 1)} cm · ${fmt(c.entrenos, 1)} entrenós`);
+    if (veg) { L.push(`Altura média ${fmt(c.altura, 1)} cm · raiz ${fmt(c.raiz, 1)} cm · ${fmt(c.entrenos, 1)} entrenós${ok(c.clorofila) ? ` · clorofila ${fmt(c.clorofila, 1)}` : ""}`); const pi = prodInformada(a); if (ok(pi.sc)) L.push(`Produtividade ${pi.origem}: ${fmt(pi.sc, 1)} sc/ha (lavoura ainda sem vagens formadas)`); }
     else {
       L.push(`${fmt(c.vag, 1)} vagens/planta · ${fmt(c.gpv, 1)} grãos/vagem · PMG ${fmt(c.pmgG, 0)} g`);
       const arq = [ok(c.altura) && `altura ${fmt(c.altura, 0)} cm`, ok(c.nos) && `${fmt(c.nos, 1)} nós`, ok(c.ramos) && `${fmt(c.ramos, 1)} ramos/planta`].filter(Boolean);
@@ -1943,7 +1953,7 @@ function renderVisitaRel(vid) {
 
   const talhoes = ams.map((a) => {
     const pts = pontosDe(a.id), c = calc(amView(a.id)), veg = a.fase === "vegetativo";
-    const cols = (veg ? [["plantas", "Plantas/m"], ["altura", "Altura"], ["raiz", "Raiz"], ["entrenos", "Entrenós"], ["ramos", "Ramos"]]
+    const cols = (veg ? [["plantas", "Plantas/m"], ["altura", "Altura"], ["raiz", "Raiz"], ["entrenos", "Entrenós"], ["ramos", "Ramos"], ["clorofila", "Clorofila"]]
       : [["plantas", "Plantas/m"], ["vagens", "Vagens/pl"], ["gpv", "Grãos/vagem"], ["altura", "Altura"], ["nos", "Nós"], ["ramos", "Ramos"]]).filter(([k]) => pts.some((p) => ok(num(p[k]))));
     const ocorr = (p) => (p.tags || []).map((tg) => { const q = QUAIS.find(([x]) => x === tg); return q && p[q[1]] ? `${tg}: ${p[q[1]]}` : tg; }).join("; ");
     const tabela = pts.length ? `<div class="tbl-wrap"><table class="t"><thead><tr><th>Ponto</th><th>Posição</th>${cols.map(([, l]) => `<th class="n">${l}</th>`).join("")}<th>Ocorrências</th><th>Observação</th><th>Coordenadas</th><th>Equipe</th></tr></thead><tbody>
@@ -1952,7 +1962,7 @@ function renderVisitaRel(vid) {
     const fotos = pts.flatMap((p) => (p.fotos || []).map((id, i) => foto(id, `${a.rotulo || "Talhão"} · ponto ${p.n}${(p.fotos || []).length > 1 ? " · foto " + (i + 1) : ""}`)));
     const real = num(a.colProd);
     const resultado = veg
-      ? [["Plantas por metro", fmt(c.plantasM, 1)], ["População", ok(c.pop) ? fmt(c.pop / 1000, 0) + " mil plantas/ha" : ""], ["Altura média", ok(c.altura) ? fmt(c.altura, 1) + " cm" : ""], ["Raiz", ok(c.raiz) ? fmt(c.raiz, 1) + " cm" : ""], ["Entrenós", ok(c.entrenos) ? fmt(c.entrenos, 1) : ""], ["Ramos/planta", ok(c.ramos) ? fmt(c.ramos, 1) : ""]]
+      ? [["Plantas por metro", fmt(c.plantasM, 1)], ["População", ok(c.pop) ? fmt(c.pop / 1000, 0) + " mil plantas/ha" : ""], ["Altura média", ok(c.altura) ? fmt(c.altura, 1) + " cm" : ""], ["Raiz", ok(c.raiz) ? fmt(c.raiz, 1) + " cm" : ""], ["Entrenós", ok(c.entrenos) ? fmt(c.entrenos, 1) : ""], ["Ramos/planta", ok(c.ramos) ? fmt(c.ramos, 1) : ""], ["Índice de clorofila", ok(c.clorofila) ? fmt(c.clorofila, 1) : ""], ["Produtividade (fase vegetativa)", (() => { const pi = prodInformada(a); return ok(pi.sc) ? `${fmt(pi.sc, 1)} sc/ha · ${pi.origem}` : "sem vagens; produtor não informou"; })()]]
       : [["<b>Produtividade estimada</b>", ok(c.sc) ? `<b>${fmt(c.sc, 1)} sc/ha</b> (${fmt(c.corr, 0)} kg/ha, já descontado o erro de ${fmt(S.params.erro * 100, 0)}%)` : ""], ["Plantas por metro", fmt(c.plantasM, 1)], ["População", ok(c.pop) ? fmt(c.pop / 1000, 0) + " mil plantas/ha" : ""], ["Vagens por planta", fmt(c.vag, 1)], ["Grãos por vagem", ok(c.gpv) ? fmt(c.gpv, 1) + (c.gpvMedido ? "" : " (padrão)") : ""], ["Peso de mil grãos", ok(c.pmgG) ? fmt(c.pmgG, 0) + " g" : ""], ["Altura média", ok(c.altura) ? fmt(c.altura, 0) + " cm" : ""], ["Nós na haste", ok(c.nos) ? fmt(c.nos, 1) : ""], ["Ramos/planta", ok(c.ramos) ? fmt(c.ramos, 1) : ""]];
     return `<div class="vr-tal">
       <div class="vr-top"><h3 style="margin:0;flex:1">${t(a.rotulo || "Talhão")}${a.cultivar ? " · " + t(a.cultivar) : ""} <span class="pill ${veg ? "veg" : "rep"}">${veg ? "Vegetativo" : "Reprodutivo"}</span></h3>
@@ -2114,18 +2124,18 @@ const co = (x) => String(r6(+x)).replace(".", ","); // coordenada com 6 casas, v
 const paraCsv = ({ head, lines }) => "\ufeff" + [head.join(";"), ...lines.map((l) => l.map(csvQ).join(";"))].join("\n");
 const csvQ = (x) => { const s = x === undefined || x === null || (typeof x === "number" && !ok(x)) ? "" : typeof x === "number" ? String(r2(x)).replace(".", ",") : String(x); return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 function tabAmostragens() {
-  const head = ["visita_id", "amostragem_id", "data_visita", "regiao_senar", "municipio", "proprietario", "propriedade", "telefone", "fazenda_lat", "fazenda_lon", "talhao", "fase", "cultivar", "data_plantio", "estadio", "espacamento_m", "pmg_g", "area_total_plantio_ha", "area_amostrada_ha", "prod_referencia", "prod_passada_scha", "prod_esperada_scha", "n_pontos", "plantas_m", "populacao_plha", "vagens_pl", "graos_vagem", "kgha_estimada", "erro_kgha", "kgha_corrigida", "scha_corrigida", "altura_cm", "raiz_cm", "entrenos", "nos_haste", "ramos_planta", "doenca", "doencas", "praga", "pragas", "estresse", "principal_problema", "observacao", "vendeu", "pct_vendido", "preco_rs_sc", "tipo_comprador", "comprador", "cidade_entrega", "uf_entrega", "km_linha_reta", "km_sede_lavoura", "km_estimado", "km_informado_produtor", "equipes", "data_colheita", "prod_colhida_scha", "fonte_prod_colhida", "umidade_colheita_pct", "obs_colheita", "diferenca_colhido_estimado_pct", "ocorrencias_por_ponto", "obs_por_ponto"];
+  const head = ["visita_id", "amostragem_id", "data_visita", "regiao_senar", "municipio", "proprietario", "propriedade", "telefone", "fazenda_lat", "fazenda_lon", "talhao", "fase", "cultivar", "data_plantio", "estadio", "espacamento_m", "pmg_g", "area_total_plantio_ha", "area_amostrada_ha", "prod_referencia", "prod_passada_scha", "prod_esperada_scha", "n_pontos", "plantas_m", "populacao_plha", "vagens_pl", "graos_vagem", "kgha_estimada", "erro_kgha", "kgha_corrigida", "scha_corrigida", "altura_cm", "raiz_cm", "entrenos", "nos_haste", "ramos_planta", "doenca", "doencas", "praga", "pragas", "estresse", "principal_problema", "observacao", "vendeu", "pct_vendido", "preco_rs_sc", "tipo_comprador", "comprador", "cidade_entrega", "uf_entrega", "km_linha_reta", "km_sede_lavoura", "km_estimado", "km_informado_produtor", "equipes", "data_colheita", "prod_colhida_scha", "fonte_prod_colhida", "umidade_colheita_pct", "obs_colheita", "diferenca_colhido_estimado_pct", "ocorrencias_por_ponto", "obs_por_ponto", "clorofila_media", "prod_informada_produtor_scha"];
   const lines = buildRows().map((r) => { const c = calc(r), m = mercado(r); return [r.visitaId, r.id, r.dataVisita, regOf(r), r.mun, r.proprietario, r.prop, r.telefone, hasXY(r) ? co(r.lat) : "", hasXY(r) ? co(r.lon) : "", r.rotulo, r.fase, r.cultivar, r.dataPlantio, r.estadio, c.esp, c.pmgG, r.areaTotal, r.areaAmostrada, r.prodRef === "fazenda" ? "media da fazenda" : "talhao", r.prodPassada, r.prodEsp, c.n, c.plantasM, c.pop, c.vag, c.gpv, c.kgHa, c.erro, c.corr, c.sc, c.altura, c.raiz, c.entrenos, c.nos, c.ramos, r.doenca, r.doencaQual, r.praga, r.pragaQual, r.estresse, r.problema, r.obs, r.vendeu, m.pct, m.preco, r.tipoComprador, r.comprador, r.entrega, m.d?.uf, m.linha, m.sede, m.est, m.informado ? "sim" : "nao", r.equipe, r.colData, num(r.colProd), r.colFonte, num(r.colUmid), r.colObs, ok(num(r.colProd)) && ok(c.sc) && c.sc > 0 ? (num(r.colProd) - c.sc) / c.sc * 100 : "",
-    r.amostras.map((a) => (a.tags || []).length ? `P${a.n}: ${a.tags.join(", ")}${a.doencaQual ? " – doença: " + a.doencaQual : ""}${a.pragaQual ? " – praga: " + a.pragaQual : ""}${a.daninhaQual ? " – planta daninha: " + a.daninhaQual : ""}` : "").filter(Boolean).join(" | "), r.amostras.map((a) => a.obs ? `P${a.n}: ${a.obs}` : "").filter(Boolean).join(" | ")]; });
+    r.amostras.map((a) => (a.tags || []).length ? `P${a.n}: ${a.tags.join(", ")}${a.doencaQual ? " – doença: " + a.doencaQual : ""}${a.pragaQual ? " – praga: " + a.pragaQual : ""}${a.daninhaQual ? " – planta daninha: " + a.daninhaQual : ""}` : "").filter(Boolean).join(" | "), r.amostras.map((a) => a.obs ? `P${a.n}: ${a.obs}` : "").filter(Boolean).join(" | "), c.clorofila, r.fase === "vegetativo" ? prodInformada(r).sc : ""]; });
   return { head, lines };
 }
 const csvAmostragens = () => paraCsv(tabAmostragens());
 function tabPontos() {
-  const head = ["visita_id", "amostragem_id", "propriedade", "municipio", "talhao", "cultivar", "fase", "ponto", "posicao", "lat", "lon", "origem_coord", "precisao_m", "plantas_m", "vagens_pl", "graos_vagem", "altura_cm", "raiz_cm", "entrenos", "nos_haste", "ramos_planta", "ocorrencias", "doenca_qual", "praga_qual", "planta_daninha_qual", "observacao", "n_fotos", "equipe", "atualizado_em"];
+  const head = ["visita_id", "amostragem_id", "propriedade", "municipio", "talhao", "cultivar", "fase", "ponto", "posicao", "lat", "lon", "origem_coord", "precisao_m", "plantas_m", "vagens_pl", "graos_vagem", "altura_cm", "raiz_cm", "entrenos", "nos_haste", "ramos_planta", "ocorrencias", "doenca_qual", "praga_qual", "planta_daninha_qual", "observacao", "n_fotos", "equipe", "atualizado_em", "clorofila"];
   const lines = [];
   for (const [aid, a] of Object.entries(S.c.amostragens)) {
     const v = S.c.visitas[a.visitaId] || {};
-    pontosDe(aid).forEach((p) => lines.push([a.visitaId, aid, v.prop, v.mun, a.rotulo, a.cultivar, a.fase || "reprodutivo", p.n, p.pos, hasXY(p) ? co(p.lat) : "", hasXY(p) ? co(p.lon) : "", p.geoSrc, p.geoAcc, num(p.plantas), num(p.vagens), num(p.gpv), num(p.altura), num(p.raiz), num(p.entrenos), num(p.nos), num(p.ramos), (p.tags || []).join(", "), p.doencaQual, p.pragaQual, p.daninhaQual, p.obs, (p.fotos || []).length, p.equipe, p.atualizadoEm ? new Date(p.atualizadoEm).toISOString() : ""]));
+    pontosDe(aid).forEach((p) => lines.push([a.visitaId, aid, v.prop, v.mun, a.rotulo, a.cultivar, a.fase || "reprodutivo", p.n, p.pos, hasXY(p) ? co(p.lat) : "", hasXY(p) ? co(p.lon) : "", p.geoSrc, p.geoAcc, num(p.plantas), num(p.vagens), num(p.gpv), num(p.altura), num(p.raiz), num(p.entrenos), num(p.nos), num(p.ramos), (p.tags || []).join(", "), p.doencaQual, p.pragaQual, p.daninhaQual, p.obs, (p.fotos || []).length, p.equipe, p.atualizadoEm ? new Date(p.atualizadoEm).toISOString() : "", num(p.clorofila)]));
   }
   return { head, lines };
 }
@@ -2157,10 +2167,12 @@ function tabPorPropriedade() {
     ["Produtividades informadas são", (a) => a.prodRef === "fazenda" ? "média da fazenda" : "deste talhão"], ["Produtividade safra passada (sc/ha)", (a) => num(a.prodPassada)], ["Produtividade esperada (sc/ha)", (a) => num(a.prodEsp)],
     ["Pontos medidos", (a, c) => c.n], ["Plantas/m", (a, c) => c.plantasM], ["População (plantas/ha)", (a, c) => c.pop], ["Vagens/planta", (a, c) => c.vag], ["Grãos/vagem", (a, c) => c.gpv],
     ["Produtividade estimada (kg/ha)", (a, c) => c.corr], ["Produtividade estimada (sc/ha)", (a, c) => c.sc], ["Altura média (cm)", (a, c) => c.altura], ["Nós na haste", (a, c) => c.nos], ["Ramos/planta", (a, c) => c.ramos],
-    ["Raiz (cm)", (a, c) => c.raiz], ["Entrenós", (a, c) => c.entrenos], ["Data da colheita", (a) => a.colData], ["Produtividade colhida (sc/ha)", (a) => num(a.colProd)], ["Origem do número colhido", (a) => a.colFonte],
+    ["Raiz (cm)", (a, c) => c.raiz], ["Entrenós", (a, c) => c.entrenos], ["Índice de clorofila", (a, c) => c.clorofila],
+    ["Produtividade considerada (sc/ha)", (a, c) => a.fase === "vegetativo" ? prodInformada(a).sc : c.sc], ["Origem da produtividade", (a, c) => a.fase === "vegetativo" ? (ok(prodInformada(a).sc) ? "informada pelo produtor (fase vegetativa, sem vagens)" : "fase vegetativa, sem informação") : ok(c.sc) ? "medida pela Expedição (fase reprodutiva)" : ""],
+    ["Data da colheita", (a) => a.colData], ["Produtividade colhida (sc/ha)", (a) => num(a.colProd)], ["Origem do número colhido", (a) => a.colFonte],
     ["Umidade na colheita (%)", (a) => num(a.colUmid)], ["Observações da colheita", (a) => a.colObs], ["Diferença colhido × estimado (%)", (a, c) => ok(num(a.colProd)) && ok(c.sc) && c.sc > 0 ? (num(a.colProd) - c.sc) / c.sc * 100 : ""]];
   const PT = [["Posição", (p) => p.pos], ["Plantas/m", (p) => num(p.plantas)], ["Vagens/planta", (p) => num(p.vagens)], ["Grãos/vagem", (p) => num(p.gpv)], ["Altura (cm)", (p) => num(p.altura)], ["Nós", (p) => num(p.nos)],
-    ["Ramos", (p) => num(p.ramos)], ["Raiz (cm)", (p) => num(p.raiz)], ["Entrenós", (p) => num(p.entrenos)], ["Ocorrências", ocorr], ["Quais doenças", (p) => p.doencaQual], ["Quais pragas", (p) => p.pragaQual],
+    ["Ramos", (p) => num(p.ramos)], ["Raiz (cm)", (p) => num(p.raiz)], ["Entrenós", (p) => num(p.entrenos)], ["Clorofila", (p) => num(p.clorofila)], ["Ocorrências", ocorr], ["Quais doenças", (p) => p.doencaQual], ["Quais pragas", (p) => p.pragaQual],
     ["Quais plantas daninhas", (p) => p.daninhaQual], ["Observação", (p) => p.obs], ["Latitude", (p) => hasXY(p) ? +p.lat : ""], ["Longitude", (p) => hasXY(p) ? +p.lon : ""], ["Nº de fotos", (p) => (p.fotos || []).length], ["Equipe", (p) => p.equipe]];
   for (let t = 1; t <= maxT; t++) {
     TAL.forEach(([l]) => head.push(`Talhão ${t} · ${l}`));
@@ -2244,7 +2256,7 @@ function gerarXlsx(abas) {
   const col = (i) => { let s_ = ""; i++; while (i > 0) { const m = (i - 1) % 26; s_ = String.fromCharCode(65 + m) + s_; i = Math.floor((i - 1) / 26); } return s_; };
   const numero = (x) => typeof x === "number" ? (Number.isFinite(x) ? x : null) : typeof x === "string" && /^-?\d+,\d+$/.test(x.trim()) ? +x.trim().replace(",", ".") : null;
   const celula = (x, ref, cab) => {
-    if (x === undefined || x === null || x === "") return "";
+    if (x === undefined || x === null || x === "" || (typeof x === "number" && !Number.isFinite(x))) return "";
     const n = cab ? null : numero(x);
     if (n !== null) return `<c r="${ref}"${Number.isInteger(n) ? "" : ' s="2"'}><v>${Math.round(n * 10000) / 10000}</v></c>`;
     return `<c r="${ref}" t="inlineStr"${cab ? ' s="1"' : ""}><is><t xml:space="preserve">${xe(x)}</t></is></c>`;
