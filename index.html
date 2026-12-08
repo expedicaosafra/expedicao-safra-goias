@@ -169,6 +169,14 @@ main > section { position: relative; z-index: 1; }
   .vr-fotos { grid-template-columns: repeat(4, 1fr); }
   * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
 }
+.alta-box { margin-top: 10px; padding: 10px 12px; border-radius: 8px; font-size: 13px; line-height: 1.4; border-left: 4px solid; }
+.alta-box.warn { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.alta-box.crit { border-color: var(--crit); background: color-mix(in srgb, var(--crit) 12%, transparent); }
+.alta-box.ok { border-color: var(--good, #2c6a2e); background: color-mix(in srgb, var(--good, #2c6a2e) 12%, transparent); }
+.alta-box .btn { margin-top: 6px; }
+.alta-m.alerta { color: var(--warn); font-weight: 600; }
+.alta-m.pendente { color: var(--crit); font-weight: 600; }
+.alta-m.validada { color: var(--good, #2c6a2e); font-weight: 600; }
 .row-aviso { display: block; margin-bottom: 4px; color: var(--warn, #9a5b00); font-weight: 600; }
 #ins-sug li b { display: block; font-weight: 600; }
 #ins-sug li small { display: block; font-size: 12px; margin-top: 2px; line-height: 1.35; }
@@ -655,6 +663,7 @@ body:not([data-scr="am"]) .mbar, body:not([data-view="coleta"]) .mbar { display:
               <div class="fld"><label for="a_prodRef">As produtividades abaixo são</label><select id="a_prodRef" data-bind="a.prodRef"><option value="">Deste talhão</option><option value="fazenda">Média da fazenda (produtor não sabe do talhão)</option></select></div>
               <div class="fld"><label for="a_prodPassada">Produtividade safra passada <span class="q">*</span> <span class="u">(sc/ha)</span></label><input id="a_prodPassada" data-bind="a.prodPassada" inputmode="decimal"></div>
               <div class="fld"><label for="a_prodEsp">Produtividade esperada <span class="u">(sc/ha)</span></label><input id="a_prodEsp" data-bind="a.prodEsp" inputmode="decimal"></div>
+              <div class="fld" id="fld-justAlta" style="grid-column:1/-1" hidden><label for="a_justAlta">Justificativa da produtividade alta <span class="q">*</span></label><textarea id="a_justAlta" data-bind="a.justAlta" placeholder="Ex.: lavoura irrigada, cultivar de alto potencial, contagens conferidas em todos os pontos…"></textarea></div>
             </div>
             <datalist id="dl-cult"></datalist>
 <datalist id="dl-doencas"><option value="Ferrugem-asiática"><option value="Mancha-alvo"><option value="Antracnose"><option value="Oídio"><option value="Cercosporiose / crestamento foliar"><option value="Mofo-branco"><option value="Podridão-radicular"><option value="Mela / requeima"><option value="Septoriose"><option value="Nematoides"></datalist>
@@ -1109,7 +1118,7 @@ function demoData() {
 }
 let DEMO = null;
 function dataset() {
-  const real = buildRows();
+  const real = buildRows().filter((r) => situacaoAlta(r, calc(r))?.nivel !== "pendente"); // acima de 100 sc/ha sem validação: fora das médias
   const withReg = (rs) => rs.map((r) => ({ ...r, reg: regOf(r) }));
   if (real.length || !S.demoOn || !S.loaded) return { rows: withReg(real), demo: false };
   DEMO = DEMO || demoData();
@@ -1597,6 +1606,7 @@ function renderVisitaDyn() {
     return `<div class="card"><h3><span>${esc(a.rotulo || "Talhão")}</span><span class="pill ${veg ? "veg" : "rep"}">${veg ? "Vegetativo" : "Reprodutivo"}</span></h3>
       <div class="m">${esc(a.cultivar || "cultivar não informada")} · plantio ${fmtDate(a.dataPlantio)}</div>
       <div class="r"><span class="big">${veg ? fmt(c.pop / 1000, 0) + " mil pl/ha" : fmt(c.sc, 1) + " sc/ha"}</span><span class="pill ${done >= nPts(a) ? "ok" : "run"}">${done}/${nPts(a)} pontos</span></div>
+      ${(() => { const sa = situacaoAlta(a, c); return sa ? `<div class="m alta-m ${sa.nivel}">${sa.nivel === "pendente" && !a.justAlta ? sa.t + " · falta justificativa" : sa.t}</div>` : ""; })()}
       ${falta.length ? `<div class="m">Falta: ${falta.join(", ")}</div>` : ""}${eq.length ? `<div class="m">Por: ${esc(eq.join(", "))}</div>` : ""}
       <div class="r"><button class="btn sm pri" type="button" data-open-am="${esc(a.id)}">Abrir talhão</button></div></div>`;
   }).join("");
@@ -1681,6 +1691,7 @@ function renderColheita(a, c) {
 }
 function renderAmDyn() {
   try { renderColheita(A(), calc(amView(S.nav.aid))); } catch {}
+  try { const sa = situacaoAlta(A(), calc(amView(S.nav.aid))), f = $("#fld-justAlta"); f.hidden = !(sa && sa.nivel !== "alerta") && !A().justAlta; } catch {}
   const a = A(), v = S.c.visitas[a.visitaId] || {}, p = P();
   $("#am-back").textContent = "← " + (v.prop || "Visita");
   $("#am-eyebrow").textContent = [v.prop, v.mun, a.cultivar].filter(Boolean).join(" · ") || "Talhão";
@@ -1695,6 +1706,15 @@ function renderAmDyn() {
 function goPt(i) { S.nav.pt = Math.max(0, Math.min(nPts() - 1, i)); lsSet("es2_nav", S.nav); renderPonto(); renderAmDyn(); }
 // Sem vagens formadas, a metodologia não estima produtividade: usa-se a que o produtor informa
 // (esperada para esta safra; se não houver, a da safra passada).
+// Produtividade alta: acima de 90 sc/ha = alerta; acima de 100 sc/ha = justificativa + validação do administrador
+// (até ser validado, o talhão fica fora das médias do Painel).
+const PROD_ALERTA = 90, PROD_VALIDAR = 100;
+function situacaoAlta(a, c) {
+  if (!a || a.fase === "vegetativo" || !ok(c?.sc)) return null;
+  if (c.sc > PROD_VALIDAR) return a.altaValidada ? { nivel: "validada", t: `acima de ${PROD_VALIDAR} sc/ha · validada${a.altaValidadaPor ? " por " + a.altaValidadaPor : ""}` } : { nivel: "pendente", t: `acima de ${PROD_VALIDAR} sc/ha · aguarda validação` };
+  if (c.sc > PROD_ALERTA) return { nivel: "alerta", t: `acima de ${PROD_ALERTA} sc/ha · conferir` };
+  return null;
+}
 function prodInformada(a) {
   const e = num(a?.prodEsp), pp = num(a?.prodPassada);
   if (ok(e) && e > 0) return { sc: e, origem: "esperada pelo produtor" };
@@ -1714,6 +1734,12 @@ function renderCalc() {
   } else {
     $("#calc").innerHTML = `<div class="calc-hero"><span class="eyebrow" style="color:inherit;opacity:.8">Produtividade estimada corrigida</span><span class="big">${fmt(c.sc, 1)}<small>sc/ha</small></span><span class="sub">${fmt(c.corr, 0)} kg/ha · bruta ${fmt(c.scBruto, 1)} sc/ha · ${c.n} de ${nP} pontos</span></div>
       <table>${row("Espaçamento (m)", "informado", fmt(c.esp, 2))}${row("Nº médio plantas/m", "média dos pontos", fmt(c.plantasM, 1))}${row("População (pl/ha)", "plantas/m × mL/ha", fmt(c.pop, 0))}${row("Nº médio vagens/planta", "média dos pontos", fmt(c.vag, 1))}${row("Nº médio vagens/m", "plantas/m × vagens/pl", fmt(c.vagM, 0))}${row("Grãos por vagem", c.gpvMedido ? "média medida" : "constante", fmt(c.gpv, 2))}${row("Nº médio grãos/m", "vagens/m × grãos/vagem", fmt(c.graosM, 0))}${row("Metro linear em 1 ha", "10.000 ÷ espaçamento", fmt(c.mlHa, 0))}${row("Nº médio grãos/ha", "grãos/m × mL/ha", fmt(c.graosHa, 0))}${row("Peso mil grãos (kg)", ok(num(v.pmg)) ? "cultivar" : "padrão", fmt(c.pmgG / 1000, 3))}${row("Produtividade estimada (kg/ha)", "grãos/ha × PMG ÷ 1000", fmt(c.kgHa, 1))}${row("Erro amostral (kg/ha)", `estimada × ${fmt(P_.erro * 100, 0)}%`, fmt(c.erro, 1))}${row("Corrigida (kg/ha)", "estimada − erro", fmt(c.corr, 1), 1)}${row("Corrigida (sc/ha)", "kg/ha ÷ 60", fmt(c.sc, 2), 1)}</table>${note}`;
+    const sa = situacaoAlta(S.c.amostragens[S.nav.aid], c);
+    if (sa) $("#calc").insertAdjacentHTML("beforeend", sa.nivel === "alerta"
+      ? `<div class="alta-box warn"><b>Produtividade acima do comum (mais de ${PROD_ALERTA} sc/ha).</b> Confira o estande, as vagens por planta e o PMG antes de seguir.</div>`
+      : sa.nivel === "pendente"
+        ? `<div class="alta-box crit"><b>Acima de ${PROD_VALIDAR} sc/ha: aguarda validação.</b> Confira estande, vagens e PMG. Se estiver certo, escreva a justificativa no campo “Justificativa da produtividade alta” (dados do talhão). Este talhão só entra nas médias depois que o administrador validar.</div>`
+        : `<div class="alta-box ok"><b>Acima de ${PROD_VALIDAR} sc/ha, validada${S.c.amostragens[S.nav.aid].altaValidadaPor ? " por " + esc(S.c.amostragens[S.nav.aid].altaValidadaPor) : ""}.</b></div>`);
     $("#mbar-l").textContent = "Produtividade corrigida"; $("#mbar-v").textContent = ok(c.sc) ? fmt(c.sc, 1) + " sc/ha" : "—";
   }
 }
@@ -1893,7 +1919,7 @@ function buildRows() {
     const geo = pts.filter(hasXY);
     const fz = hasXY(v) ? { lat: +v.lat, lon: +v.lon } : geo.length ? { lat: mean(geo.map((p) => +p.lat)), lon: mean(geo.map((p) => +p.lon)) } : {};
     out.push({ ...v, ...fz, visitaId: a.visitaId, id: aid, rotulo: a.rotulo, fase: a.fase || "reprodutivo", cultivar: a.cultivar, pmg: a.pmg, espacamento: a.espacamento, estadio: a.estadio,
-      dataPlantio: a.dataPlantio, areaTotal: a.areaTotal, areaAmostrada: a.areaAmostrada, sementes: a.sementes, prodRef: a.prodRef, prodPassada: a.prodPassada, prodEsp: a.prodEsp, colData: a.colData, colProd: a.colProd, colFonte: a.colFonte, colUmid: a.colUmid, colObs: a.colObs,
+      dataPlantio: a.dataPlantio, areaTotal: a.areaTotal, areaAmostrada: a.areaAmostrada, sementes: a.sementes, prodRef: a.prodRef, prodPassada: a.prodPassada, prodEsp: a.prodEsp, altaValidada: a.altaValidada, altaValidadaPor: a.altaValidadaPor, justAlta: a.justAlta, colData: a.colData, colProd: a.colProd, colFonte: a.colFonte, colUmid: a.colUmid, colObs: a.colObs,
       equipe: eq.join(", ") || v.criadoPor || "", criadoEm: Math.max(a.criadoEm || 0, ...pts.map((p) => p.atualizadoEm || 0)), dataVisita: v.data, amostras: pts });
   }
   return out;
@@ -1925,7 +1951,14 @@ function blocoColheita() {
     <div class="tbl-wrap"><table><tr><td class="f">Propriedade</td><td class="f">Município</td><td class="f">Talhão</td><td class="f">Plantio</td><td class="f">Telefone</td><td class="f n">Estimado</td></tr>
     ${lista.map(({ r, c }) => `<tr><td>${esc(r.prop || "—")}</td><td>${esc(r.mun || "—")}</td><td>${esc(r.rotulo || "—")}</td><td>${fmtDate(r.dataPlantio)}</td><td>${esc(r.telefone || "—")}</td><td class="n">${fmt(c.sc, 1)}</td></tr>`).join("")}</table></div>` : ""}</div>`;
 }
-function renderPainelFull() { renderPainel(); $("#p-rota").innerHTML = rotaBlock() + blocoColheita(); $("#p-custos").innerHTML = blocoCustos(); }
+function blocoAltas() {
+  const pend = buildRows().map((r) => ({ r, c: calc(r) })).filter(({ r, c }) => situacaoAlta(r, c)?.nivel === "pendente");
+  if (!pend.length) return "";
+  return `<div class="blk" style="margin-top:14px"><div class="blk-h"><h2>Produtividade acima de ${PROD_VALIDAR} sc/ha</h2><span class="note">${pend.length} talhão(ões) fora das médias até validar</span></div>
+    <div class="tbl-wrap"><table><tr><td class="f">Propriedade</td><td class="f">Município</td><td class="f">Talhão</td><td class="f n">sc/ha</td><td class="f">Justificativa</td><td class="f"></td></tr>
+    ${pend.map(({ r, c }) => `<tr><td>${esc(r.prop || "—")}</td><td>${esc(r.mun || "—")}</td><td>${esc(r.rotulo || "—")}${r.cultivar ? " · " + esc(r.cultivar) : ""}</td><td class="n"><b>${fmt(c.sc, 1)}</b></td><td>${esc(r.justAlta || "sem justificativa")}</td><td><button class="btn sm" type="button" data-rel-v="${esc(r.visitaId)}">Ver e validar</button></td></tr>`).join("")}</table></div></div>`;
+}
+function renderPainelFull() { renderPainel(); $("#p-rota").innerHTML = blocoAltas() + rotaBlock() + blocoColheita(); $("#p-custos").innerHTML = blocoCustos(); }
 let painelT;
 function schedulePainel() { clearTimeout(painelT); painelT = setTimeout(renderPainelFull, 600); }
 
@@ -1968,6 +2001,7 @@ function renderVisitaRel(vid) {
       <div class="vr-top"><h3 style="margin:0;flex:1">${t(a.rotulo || "Talhão")}${a.cultivar ? " · " + t(a.cultivar) : ""} <span class="pill ${veg ? "veg" : "rep"}">${veg ? "Vegetativo" : "Reprodutivo"}</span></h3>
         <button type="button" class="btn sm no-print" data-edit-am="${esc(vid)}|${esc(a.id)}">Editar talhão</button></div>
       ${kv([...resultado, ["Pontos medidos", `${c.n} de ${nPts(a)}`]].map(([l, x]) => [l.replace(/<[^>]+>/g, ""), x]))}
+      ${(() => { const sa = situacaoAlta(a, c); if (!sa) return ""; return `<div class="alta-box ${sa.nivel === "alerta" ? "warn" : sa.nivel === "pendente" ? "crit" : "ok"}"><b>Produtividade ${t(sa.t)}.</b>${a.justAlta ? ` Justificativa: ${t(a.justAlta)}` : sa.nivel === "pendente" ? " Sem justificativa da equipe." : ""}${sa.nivel === "pendente" && isMaster() ? ` <button type="button" class="btn sm pri no-print" data-validar-alta="${esc(a.id)}">Validar e incluir nas médias</button>` : sa.nivel === "validada" && isMaster() ? ` <button type="button" class="btn sm ghost no-print" data-desvalidar-alta="${esc(a.id)}">Desfazer validação</button>` : ""}</div>`; })()}
       <h4 style="margin:12px 0 4px">Dados do talhão</h4>
       ${kv([["Data de plantio", a.dataPlantio ? fmtDate(a.dataPlantio) : ""], ["Estádio", t(a.estadio)], ["Espaçamento", a.espacamento ? t(a.espacamento) + " m" : ""], ["Sementes/m no plantio", t(a.sementes)], ["Área total de plantio", a.areaTotal ? t(a.areaTotal) + " ha" : ""], ["Área amostrada", a.areaAmostrada ? t(a.areaAmostrada) + " ha" : ""], ["Produtividades informadas", a.prodRef === "fazenda" ? "média da fazenda" : "deste talhão"], ["Produtividade safra passada", a.prodPassada ? t(a.prodPassada) + " sc/ha" : ""], ["Produtividade esperada", a.prodEsp ? t(a.prodEsp) + " sc/ha" : ""]])}
       ${ok(real) && real > 0 ? `<h4 style="margin:12px 0 4px">Pós-colheita</h4>${kv([["Data da colheita", a.colData ? fmtDate(a.colData) : ""], ["Produtividade colhida", fmt(real, 1) + " sc/ha" + (ok(c.sc) ? ` (${real >= c.sc ? "+" : ""}${fmt((real - c.sc) / c.sc * 100, 1)}% em relação à estimativa)` : "")], ["Origem do número", t(a.colFonte)], ["Umidade", a.colUmid ? t(a.colUmid) + "%" : ""], ["Observações", t(a.colObs)]])}` : ""}
@@ -2169,6 +2203,7 @@ function tabPorPropriedade() {
     ["Produtividade estimada (kg/ha)", (a, c) => c.corr], ["Produtividade estimada (sc/ha)", (a, c) => c.sc], ["Altura média (cm)", (a, c) => c.altura], ["Nós na haste", (a, c) => c.nos], ["Ramos/planta", (a, c) => c.ramos],
     ["Raiz (cm)", (a, c) => c.raiz], ["Entrenós", (a, c) => c.entrenos], ["Índice de clorofila", (a, c) => c.clorofila],
     ["Produtividade considerada (sc/ha)", (a, c) => a.fase === "vegetativo" ? prodInformada(a).sc : c.sc], ["Origem da produtividade", (a, c) => a.fase === "vegetativo" ? (ok(prodInformada(a).sc) ? "informada pelo produtor (fase vegetativa, sem vagens)" : "fase vegetativa, sem informação") : ok(c.sc) ? "medida pela Expedição (fase reprodutiva)" : ""],
+    ["Situação da produtividade", (a, c) => situacaoAlta(a, c)?.t || ""], ["Justificativa da produtividade alta", (a) => a.justAlta],
     ["Data da colheita", (a) => a.colData], ["Produtividade colhida (sc/ha)", (a) => num(a.colProd)], ["Origem do número colhido", (a) => a.colFonte],
     ["Umidade na colheita (%)", (a) => num(a.colUmid)], ["Observações da colheita", (a) => a.colObs], ["Diferença colhido × estimado (%)", (a, c) => ok(num(a.colProd)) && ok(c.sc) && c.sc > 0 ? (num(a.colProd) - c.sc) / c.sc * 100 : ""]];
   const PT = [["Posição", (p) => p.pos], ["Plantas/m", (p) => num(p.plantas)], ["Vagens/planta", (p) => num(p.vagens)], ["Grãos/vagem", (p) => num(p.gpv)], ["Altura (cm)", (p) => num(p.altura)], ["Nós", (p) => num(p.nos)],
@@ -3126,7 +3161,9 @@ document.addEventListener("click", async (e) => {
   if (d.openV) { S.nav = { scr: "visita", vid: d.openV, aid: null, pt: 0 }; if (curView() !== "coleta") go("coleta"); else showScr("visita"); }
   if (d.start) { const p = S.c.propriedades[d.start]; if (p) novaVisita({ id: d.start, ...p }); }
   if (d.openAm) { S.nav.aid = d.openAm; S.nav.pt = 0; showScr("am"); }
-  if (d.relV) { S.relV = d.relV; renderVisitaRel(d.relV); window.scrollTo({ top: 0 }); }
+  if (d.relV) { S.relV = d.relV; if (curView() !== "visitas") go("visitas"); else renderVisitaRel(d.relV); window.scrollTo({ top: 0 }); }
+  if (d.validarAlta && armed(t)) { write("amostragens", d.validarAlta, { altaValidada: true, altaValidadaPor: S.me?.nome || S.equipe || "", altaValidadaEm: Date.now() }); toast("Produtividade validada: o talhão entra nas médias."); }
+  if (d.desvalidarAlta && armed(t)) { write("amostragens", d.desvalidarAlta, { altaValidada: false, altaValidadaPor: "", altaValidadaEm: null }); toast("Validação desfeita."); }
   if (t.id === "vrel-voltar") { S.relV = null; if (S.relMapa) { S.relMapa.map.remove(); S.relMapa = null; } renderLista(); window.scrollTo({ top: 0 }); }
   if (t.id === "vrel-print") imprimirRelatorio(t);
   if (d.editAm) { const [vid, aid] = d.editAm.split("|"); S.nav = { scr: "am", vid, aid, pt: 0 }; lsSet("es2_nav", S.nav); go("coleta"); }
