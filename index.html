@@ -835,6 +835,7 @@ body:not([data-scr="am"]) .mbar, body:not([data-view="coleta"]) .mbar { display:
     <h1>Visitas</h1>
     <div class="bar-filters">
       <div class="fld" style="flex:1;min-width:200px"><label for="l_q">Buscar</label><input id="l_q" placeholder="Município, propriedade, cultivar, equipe…"></div>
+      <button class="btn pri" id="btn-xlsx" type="button" hidden>Exportar tudo (Excel)</button>
       <button class="btn" id="btn-csv" type="button" hidden>CSV por amostragem</button>
       <button class="btn" id="btn-csv-pt" type="button" hidden>CSV por ponto (com coordenadas)</button>
     </div>
@@ -2110,21 +2111,177 @@ function excluirAmostragem(aid) {
   write("amostragens", aid, null, "delete");
 }
 const co = (x) => String(r6(+x)).replace(".", ","); // coordenada com 6 casas, vírgula decimal
+const paraCsv = ({ head, lines }) => "\ufeff" + [head.join(";"), ...lines.map((l) => l.map(csvQ).join(";"))].join("\n");
 const csvQ = (x) => { const s = x === undefined || x === null || (typeof x === "number" && !ok(x)) ? "" : typeof x === "number" ? String(r2(x)).replace(".", ",") : String(x); return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-function csvAmostragens() {
+function tabAmostragens() {
   const head = ["visita_id", "amostragem_id", "data_visita", "regiao_senar", "municipio", "proprietario", "propriedade", "telefone", "fazenda_lat", "fazenda_lon", "talhao", "fase", "cultivar", "data_plantio", "estadio", "espacamento_m", "pmg_g", "area_total_plantio_ha", "area_amostrada_ha", "prod_referencia", "prod_passada_scha", "prod_esperada_scha", "n_pontos", "plantas_m", "populacao_plha", "vagens_pl", "graos_vagem", "kgha_estimada", "erro_kgha", "kgha_corrigida", "scha_corrigida", "altura_cm", "raiz_cm", "entrenos", "nos_haste", "ramos_planta", "doenca", "doencas", "praga", "pragas", "estresse", "principal_problema", "observacao", "vendeu", "pct_vendido", "preco_rs_sc", "tipo_comprador", "comprador", "cidade_entrega", "uf_entrega", "km_linha_reta", "km_sede_lavoura", "km_estimado", "km_informado_produtor", "equipes", "data_colheita", "prod_colhida_scha", "fonte_prod_colhida", "umidade_colheita_pct", "obs_colheita", "diferenca_colhido_estimado_pct", "ocorrencias_por_ponto", "obs_por_ponto"];
   const lines = buildRows().map((r) => { const c = calc(r), m = mercado(r); return [r.visitaId, r.id, r.dataVisita, regOf(r), r.mun, r.proprietario, r.prop, r.telefone, hasXY(r) ? co(r.lat) : "", hasXY(r) ? co(r.lon) : "", r.rotulo, r.fase, r.cultivar, r.dataPlantio, r.estadio, c.esp, c.pmgG, r.areaTotal, r.areaAmostrada, r.prodRef === "fazenda" ? "media da fazenda" : "talhao", r.prodPassada, r.prodEsp, c.n, c.plantasM, c.pop, c.vag, c.gpv, c.kgHa, c.erro, c.corr, c.sc, c.altura, c.raiz, c.entrenos, c.nos, c.ramos, r.doenca, r.doencaQual, r.praga, r.pragaQual, r.estresse, r.problema, r.obs, r.vendeu, m.pct, m.preco, r.tipoComprador, r.comprador, r.entrega, m.d?.uf, m.linha, m.sede, m.est, m.informado ? "sim" : "nao", r.equipe, r.colData, num(r.colProd), r.colFonte, num(r.colUmid), r.colObs, ok(num(r.colProd)) && ok(c.sc) && c.sc > 0 ? (num(r.colProd) - c.sc) / c.sc * 100 : "",
-    r.amostras.map((a) => (a.tags || []).length ? `P${a.n}: ${a.tags.join(", ")}${a.doencaQual ? " – doença: " + a.doencaQual : ""}${a.pragaQual ? " – praga: " + a.pragaQual : ""}${a.daninhaQual ? " – planta daninha: " + a.daninhaQual : ""}` : "").filter(Boolean).join(" | "), r.amostras.map((a) => a.obs ? `P${a.n}: ${a.obs}` : "").filter(Boolean).join(" | ")].map(csvQ).join(";"); });
-  return "﻿" + [head.join(";"), ...lines].join("\n");
+    r.amostras.map((a) => (a.tags || []).length ? `P${a.n}: ${a.tags.join(", ")}${a.doencaQual ? " – doença: " + a.doencaQual : ""}${a.pragaQual ? " – praga: " + a.pragaQual : ""}${a.daninhaQual ? " – planta daninha: " + a.daninhaQual : ""}` : "").filter(Boolean).join(" | "), r.amostras.map((a) => a.obs ? `P${a.n}: ${a.obs}` : "").filter(Boolean).join(" | ")]; });
+  return { head, lines };
 }
-function csvPontos() {
+const csvAmostragens = () => paraCsv(tabAmostragens());
+function tabPontos() {
   const head = ["visita_id", "amostragem_id", "propriedade", "municipio", "talhao", "cultivar", "fase", "ponto", "posicao", "lat", "lon", "origem_coord", "precisao_m", "plantas_m", "vagens_pl", "graos_vagem", "altura_cm", "raiz_cm", "entrenos", "nos_haste", "ramos_planta", "ocorrencias", "doenca_qual", "praga_qual", "planta_daninha_qual", "observacao", "n_fotos", "equipe", "atualizado_em"];
   const lines = [];
   for (const [aid, a] of Object.entries(S.c.amostragens)) {
     const v = S.c.visitas[a.visitaId] || {};
-    pontosDe(aid).forEach((p) => lines.push([a.visitaId, aid, v.prop, v.mun, a.rotulo, a.cultivar, a.fase || "reprodutivo", p.n, p.pos, hasXY(p) ? co(p.lat) : "", hasXY(p) ? co(p.lon) : "", p.geoSrc, p.geoAcc, num(p.plantas), num(p.vagens), num(p.gpv), num(p.altura), num(p.raiz), num(p.entrenos), num(p.nos), num(p.ramos), (p.tags || []).join(", "), p.doencaQual, p.pragaQual, p.daninhaQual, p.obs, (p.fotos || []).length, p.equipe, p.atualizadoEm ? new Date(p.atualizadoEm).toISOString() : ""].map(csvQ).join(";")));
+    pontosDe(aid).forEach((p) => lines.push([a.visitaId, aid, v.prop, v.mun, a.rotulo, a.cultivar, a.fase || "reprodutivo", p.n, p.pos, hasXY(p) ? co(p.lat) : "", hasXY(p) ? co(p.lon) : "", p.geoSrc, p.geoAcc, num(p.plantas), num(p.vagens), num(p.gpv), num(p.altura), num(p.raiz), num(p.entrenos), num(p.nos), num(p.ramos), (p.tags || []).join(", "), p.doencaQual, p.pragaQual, p.daninhaQual, p.obs, (p.fotos || []).length, p.equipe, p.atualizadoEm ? new Date(p.atualizadoEm).toISOString() : ""]));
   }
-  return "﻿" + [head.join(";"), ...lines].join("\n");
+  return { head, lines };
+}
+const csvPontos = () => paraCsv(tabPontos());
+
+/* ---------------- Exportação completa em Excel (.xlsx) ----------------
+   Aba "Por propriedade": uma linha por propriedade/visita com TODAS as respostas em colunas
+   (visita, cada talhão, cada ponto de cada talhão e a entrevista de custo da mesma fazenda).
+   Demais abas: talhões, pontos, custos, insumos dos custos e fazendas cadastradas (uma linha por registro). */
+function tabPorPropriedade() {
+  const visitas = Object.entries(S.c.visitas).map(([id, v]) => ({ id, ...v })).sort((a, b) => String(a.data || "").localeCompare(String(b.data || "")) || (a.criadoEm || 0) - (b.criadoEm || 0));
+  const tc = tabCustos(), custoPorId = new Map(tc.lines.map((l) => [l[0], l])), custos = Object.entries(S.c.custos).map(([id, c]) => ({ id, c })), usados = new Set();
+  const mesmaFazenda = (c, v) => (v.propriedadeId && c.propriedadeId === v.propriedadeId) || (norm(c.prop) && norm(c.prop) === norm(v.prop) && (!c.mun || !v.mun || c.mun === v.mun));
+  const acharCusto = (v) => { const x = custos.find((y) => !usados.has(y.id) && mesmaFazenda(y.c, v)); if (x) usados.add(x.id); return x; };
+  const ams = (vid) => amsDe(vid);
+  const maxT = Math.max(0, ...visitas.map((v) => ams(v.id).length));
+  const maxP = Math.max(0, ...visitas.flatMap((v) => ams(v.id).map((a) => Math.max(nPts(a), ...pontosDe(a.id).map((p) => p.n || 0)))));
+  const simNao = (x) => ({ sim: "sim", nao: "não" }[x] ?? x ?? "");
+  const vendeuTx = { nao: "não vendeu", parcial: "vendeu parte", total: "vendeu tudo" };
+  const estresseTx = { nenhum: "não ocorreu", hidrico: "hídrico", termico: "térmico", ambos: "hídrico e térmico" };
+  const ocorr = (p) => (p.tags || []).join(", ");
+  // cabeçalho
+  const head = ["Propriedade", "Produtor", "Telefone", "Município", "Região SENAR", "Latitude da fazenda", "Longitude da fazenda", "Rota (cadastro)", "Tem visita", "Tem entrevista de custo",
+    "Visita · id", "Visita · data", "Visita · equipes", "Histórico produtivo da área", "Irá plantar 2ª safra", "Cultura da 2ª safra", "Doenças na lavoura", "Quais doenças", "Pragas na lavoura", "Quais pragas",
+    "Estresse hídrico/térmico", "Principal problema", "Observações gerais", "Já vendeu", "% vendido", "Preço (R$/saca)", "Tipo de comprador", "Comprador", "Cidade de entrega", "UF de entrega",
+    "Distância até a entrega (km)", "Distância informada pelo produtor", "Sede do município → lavoura (km)", "Nº de talhões", "Pontos medidos", "Pontos previstos", "Produtividade média estimada (sc/ha)"];
+  const TAL = [["Talhão", (a) => a.rotulo], ["Fase", (a) => a.fase || "reprodutivo"], ["Cultivar", (a) => a.cultivar], ["Data de plantio", (a) => a.dataPlantio], ["Estádio", (a) => a.estadio],
+    ["Espaçamento (m)", (a, c) => c.esp], ["PMG (g)", (a, c) => c.pmgG], ["Sementes/m no plantio", (a) => num(a.sementes)], ["Área total de plantio (ha)", (a) => num(a.areaTotal)], ["Área amostrada (ha)", (a) => num(a.areaAmostrada)],
+    ["Produtividades informadas são", (a) => a.prodRef === "fazenda" ? "média da fazenda" : "deste talhão"], ["Produtividade safra passada (sc/ha)", (a) => num(a.prodPassada)], ["Produtividade esperada (sc/ha)", (a) => num(a.prodEsp)],
+    ["Pontos medidos", (a, c) => c.n], ["Plantas/m", (a, c) => c.plantasM], ["População (plantas/ha)", (a, c) => c.pop], ["Vagens/planta", (a, c) => c.vag], ["Grãos/vagem", (a, c) => c.gpv],
+    ["Produtividade estimada (kg/ha)", (a, c) => c.corr], ["Produtividade estimada (sc/ha)", (a, c) => c.sc], ["Altura média (cm)", (a, c) => c.altura], ["Nós na haste", (a, c) => c.nos], ["Ramos/planta", (a, c) => c.ramos],
+    ["Raiz (cm)", (a, c) => c.raiz], ["Entrenós", (a, c) => c.entrenos], ["Data da colheita", (a) => a.colData], ["Produtividade colhida (sc/ha)", (a) => num(a.colProd)], ["Origem do número colhido", (a) => a.colFonte],
+    ["Umidade na colheita (%)", (a) => num(a.colUmid)], ["Observações da colheita", (a) => a.colObs], ["Diferença colhido × estimado (%)", (a, c) => ok(num(a.colProd)) && ok(c.sc) && c.sc > 0 ? (num(a.colProd) - c.sc) / c.sc * 100 : ""]];
+  const PT = [["Posição", (p) => p.pos], ["Plantas/m", (p) => num(p.plantas)], ["Vagens/planta", (p) => num(p.vagens)], ["Grãos/vagem", (p) => num(p.gpv)], ["Altura (cm)", (p) => num(p.altura)], ["Nós", (p) => num(p.nos)],
+    ["Ramos", (p) => num(p.ramos)], ["Raiz (cm)", (p) => num(p.raiz)], ["Entrenós", (p) => num(p.entrenos)], ["Ocorrências", ocorr], ["Quais doenças", (p) => p.doencaQual], ["Quais pragas", (p) => p.pragaQual],
+    ["Quais plantas daninhas", (p) => p.daninhaQual], ["Observação", (p) => p.obs], ["Latitude", (p) => hasXY(p) ? +p.lat : ""], ["Longitude", (p) => hasXY(p) ? +p.lon : ""], ["Nº de fotos", (p) => (p.fotos || []).length], ["Equipe", (p) => p.equipe]];
+  for (let t = 1; t <= maxT; t++) {
+    TAL.forEach(([l]) => head.push(`Talhão ${t} · ${l}`));
+    for (let j = 1; j <= maxP; j++) PT.forEach(([l]) => head.push(`Talhão ${t} · Ponto ${j} · ${l}`));
+  }
+  tc.head.forEach((h) => head.push("Custo · " + rotuloCusto(h)));
+  const vazio = (n) => Array(n).fill("");
+  const nTal = TAL.length + maxP * PT.length;
+  const linhaFazenda = (f, fid) => [f.nome || f.prop || "", f.proprietario || "", f.telefone || "", f.municipio || f.mun || "", REGIAO_SENAR[f.municipio || f.mun] || f.reg || "",
+    hasXY(f) ? +f.lat : "", hasXY(f) ? +f.lon : "", fid && S.c.propriedades[fid] ? (S.c.propriedades[fid].rota === false ? "não" : "sim") : ""];
+  const lines = [];
+  const fazUsadas = new Set();
+  visitas.forEach((v) => {
+    const st = visitStats(v.id), m = mercado(v), as = ams(v.id), cu = acharCusto(v);
+    if (v.propriedadeId) fazUsadas.add(v.propriedadeId);
+    const scs = as.filter((a) => a.fase !== "vegetativo").map((a) => calc(amView(a.id)).sc).filter(ok);
+    const fz = { ...v, nome: v.prop, municipio: v.mun };
+    const row = [...linhaFazenda(fz, v.propriedadeId), "sim", cu ? "sim" : "não",
+      v.id, v.data, st.eq.join(", ") || v.criadoPor || "", v.historico, simNao(v.segunda), v.culturaSeg, simNao(v.doenca), v.doencaQual, simNao(v.praga), v.pragaQual,
+      estresseTx[v.estresse] || v.estresse || "", v.problema, v.obs, vendeuTx[v.vendeu] || v.vendeu || "", ok(m.pct) ? m.pct : "", ok(m.preco) ? m.preco : "", v.tipoComprador, v.comprador, v.entrega, m.d?.uf || "",
+      ok(m.est) ? m.est : "", m.informado ? "sim" : "não", num(v.kmSede), as.length, st.done, st.tot, scs.length ? mean(scs) : ""];
+    for (let t = 0; t < maxT; t++) {
+      const a = as[t];
+      if (!a) { row.push(...vazio(nTal)); continue; }
+      const c = calc(amView(a.id)), pts = pontosDe(a.id);
+      TAL.forEach(([, f]) => row.push(f(a, c)));
+      for (let j = 1; j <= maxP; j++) { const p = pts.find((x) => x.n === j); PT.forEach(([, f]) => row.push(p ? f(p) : "")); }
+    }
+    row.push(...(cu ? custoPorId.get(cu.id) : vazio(tc.head.length)));
+    lines.push(row);
+  });
+  // entrevistas de custo sem visita de produtividade
+  custos.filter((x) => !usados.has(x.id)).forEach((x) => {
+    const c = x.c; if (c.propriedadeId) fazUsadas.add(c.propriedadeId);
+    const f = c.propriedadeId && S.c.propriedades[c.propriedadeId] ? S.c.propriedades[c.propriedadeId] : { nome: c.prop, municipio: c.mun, telefone: c.telefone, proprietario: c.entrevistado };
+    lines.push([...linhaFazenda(f, c.propriedadeId), "não", "sim", ...vazio(head.length - 10 - tc.head.length), ...custoPorId.get(x.id)]);
+  });
+  // fazendas cadastradas que ainda não têm visita nem custo
+  Object.entries(S.c.propriedades).filter(([id]) => !fazUsadas.has(id)).sort((a, b) => String(a[1].nome || "").localeCompare(String(b[1].nome || ""))).forEach(([id, f]) => {
+    lines.push([...linhaFazenda(f, id), "não", "não", ...vazio(head.length - 10)]);
+  });
+  return { head, lines };
+}
+// nomes legíveis para as colunas da entrevista de custo (no CSV continuam em código)
+const ROT_CUSTO = { entrevista_id: "Entrevista · id", data: "Data da entrevista", safra: "Safra", regiao_senar: "Região SENAR", municipio: "Município", propriedade: "Propriedade", entrevistado: "Entrevistado", funcao: "Função do entrevistado", equipe: "Equipe",
+  area_soja_ha: "Área com soja (ha)", area_propria_ha: "Área própria (ha)", area_arrendada_ha: "Área arrendada (ha)", prod_esperada_scha: "Produtividade esperada (sc/ha)", prod_expedicao_scha: "Produtividade medida pela Expedição (sc/ha)", prod_usada_scha: "Produtividade usada no cálculo (sc/ha)",
+  preco_medio_rs_sc: "Preço médio (R$/saca)", sacas_vendidas: "Sacas vendidas", ins_pre_rs: "Insumos pré-plantio (R$)", ins_plantio_rs: "Insumos plantio (R$)", ins_conducao_rs: "Insumos condução (R$)", ins_colheita_rs: "Insumos colheita (R$)", ins_pos_rs: "Insumos pós-colheita (R$)",
+  insumos_produtos_rs: "Insumos · produtos (R$)", insumos_aplicacao_rs: "Insumos · aplicação/máquinas (R$)", mao_obra_perm_rs: "Mão de obra permanente (R$)", mao_obra_temp_rs: "Mão de obra temporária (R$)", arrendamento_rs: "Arrendamento pago (R$)", manut_benfeitorias_rs: "Manutenção de benfeitorias (R$)",
+  desp_energia_e_combustivel_rs: "Despesas · energia e combustível (R$)", desp_administrativas_rs: "Despesas · administrativas (R$)", desp_impostos_e_taxas_rs: "Despesas · impostos e taxas (R$)", desp_outras_despesas_rs: "Despesas · outras (R$)", juros_custeio_rs: "Juros do custeio (R$)",
+  coe_rs: "COE (R$)", retirada_rs: "Retirada do produtor (R$)", depreciacao_rs: "Depreciação (R$)", cot_rs: "COT (R$)", oportunidade_rs: "Custo de oportunidade (R$)", ct_rs: "Custo total CT (R$)", receita_bruta_rs: "Receita bruta (R$)",
+  coe_rs_ha: "COE (R$/ha)", cot_rs_ha: "COT (R$/ha)", ct_rs_ha: "Custo total CT (R$/ha)", ct_rs_saca: "Custo total CT (R$/saca)", ponto_equilibrio_scha: "Ponto de equilíbrio (sc/ha)", margem_bruta_rs_ha: "Margem bruta (R$/ha)", margem_liquida_rs_ha: "Margem líquida (R$/ha)",
+  lucro_rs_ha: "Lucro (R$/ha)", lucro_usd_ha: "Lucro (US$/ha)", forma_compra: "Forma de compra dos insumos", preco_diesel: "Preço do diesel (antigo)", preco_map: "Preço do MAP (antigo)", preco_kcl: "Preço do KCl (antigo)", safrinha: "Planta safrinha", cultura_safrinha: "Cultura da safrinha",
+  area_safrinha_ha: "Área de safrinha (ha)", outras_atividades: "Outras atividades", area_pastagem_ha: "Área de pastagem (ha)", area_outras_lavouras_ha: "Área de outras lavouras (ha)", area_outras_ativ_ha: "Área de outras atividades (ha)",
+  rateio_custos_fixos_soja_pct: "Parte dos custos fixos na soja (%)", rateio_terra_soja_pct: "Parte dos custos da terra na soja (%)", situacao: "Situação da entrevista", observacao: "Observações" };
+const rotuloCusto = (h) => ROT_CUSTO[h] || h.replace(/_/g, " ");
+function tabFazendas() {
+  const head = ["Propriedade", "Produtor", "Município", "Região SENAR", "Telefone", "Latitude", "Longitude", "Rota", "Visível para", "Visitas", "Entrevistas de custo"];
+  const lines = Object.entries(S.c.propriedades).sort((a, b) => String(a[1].nome || "").localeCompare(String(b[1].nome || ""))).map(([id, f]) => [f.nome, f.proprietario, f.municipio, REGIAO_SENAR[f.municipio] || "", f.telefone,
+    hasXY(f) ? +f.lat : "", hasXY(f) ? +f.lon : "", f.rota === false ? "não" : "sim", f.vis === "todos" ? "todos" : f.vis || "",
+    Object.values(S.c.visitas).filter((v) => v.propriedadeId === id).length, Object.values(S.c.custos).filter((c) => c.propriedadeId === id).length]);
+  return { head, lines };
+}
+// escritor de .xlsx sem biblioteca externa (ZIP sem compressão + SpreadsheetML)
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = (b) => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+function zipArquivos(arqs) {
+  const enc = new TextEncoder(), partes = [], central = []; let pos = 0;
+  const u16 = (n) => [n & 0xff, (n >>> 8) & 0xff], u32 = (n) => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff];
+  arqs.forEach(([nome, txt]) => {
+    const nb = enc.encode(nome), dados = enc.encode(txt), crc = crc32(dados);
+    const loc = new Uint8Array([...u32(0x04034b50), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(dados.length), ...u32(dados.length), ...u16(nb.length), ...u16(0)]);
+    central.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(dados.length), ...u32(dados.length), ...u16(nb.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(pos)]), nb);
+    partes.push(loc, nb, dados); pos += loc.length + nb.length + dados.length;
+  });
+  const tamCentral = central.reduce((s_, b) => s_ + b.length, 0);
+  const fim = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(arqs.length), ...u16(arqs.length), ...u32(tamCentral), ...u32(pos), ...u16(0)]);
+  return new Blob([...partes, ...central, fim], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+function gerarXlsx(abas) {
+  const xe = (x) => String(x).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const col = (i) => { let s_ = ""; i++; while (i > 0) { const m = (i - 1) % 26; s_ = String.fromCharCode(65 + m) + s_; i = Math.floor((i - 1) / 26); } return s_; };
+  const numero = (x) => typeof x === "number" ? (Number.isFinite(x) ? x : null) : typeof x === "string" && /^-?\d+,\d+$/.test(x.trim()) ? +x.trim().replace(",", ".") : null;
+  const celula = (x, ref, cab) => {
+    if (x === undefined || x === null || x === "") return "";
+    const n = cab ? null : numero(x);
+    if (n !== null) return `<c r="${ref}"${Number.isInteger(n) ? "" : ' s="2"'}><v>${Math.round(n * 10000) / 10000}</v></c>`;
+    return `<c r="${ref}" t="inlineStr"${cab ? ' s="1"' : ""}><is><t xml:space="preserve">${xe(x)}</t></is></c>`;
+  };
+  const planilha = ({ head, lines }) => {
+    const larg = head.map((h, i) => Math.min(48, Math.max(10, String(h).length * 0.9, ...lines.slice(0, 300).map((l) => String(l[i] ?? "").length + 2))));
+    const linhas = [head, ...lines].map((l, r) => `<row r="${r + 1}">${l.map((x, i) => celula(x, col(i) + (r + 1), r === 0)).join("")}</row>`).join("");
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${larg.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w.toFixed(1)}" customWidth="1"/>`).join("")}</cols><sheetData>${linhas}</sheetData>${head.length ? `<autoFilter ref="A1:${col(head.length - 1)}${lines.length + 1}"/>` : ""}</worksheet>`;
+  };
+  const nomes = abas.map((a) => a.nome.replace(/[\[\]:*?\/\\]/g, " ").slice(0, 31));
+  const arqs = [
+    ["[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${abas.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`],
+    ["_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ["xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${nomes.map((n, i) => `<sheet name="${xe(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets><definedNames>${abas.map((a, i) => a.head.length ? `<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">'${xe(nomes[i]).replace(/'/g, "''")}'!$A$1:$${col(a.head.length - 1)}$${a.lines.length + 1}</definedName>` : "").join("")}</definedNames></workbook>`],
+    ["xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${abas.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${abas.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ["xl/styles.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0E3D26"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
+    ...abas.map((a, i) => [`xl/worksheets/sheet${i + 1}.xml`, planilha(a)]),
+  ];
+  return zipArquivos(arqs);
+}
+async function exportarTudoExcel(btn) {
+  const txt = btn.textContent; btn.disabled = true; btn.textContent = "Gerando planilha…";
+  try {
+    await new Promise((r) => setTimeout(r, 30));
+    try { await carregarCatalogo(); } catch {}
+    const abas = [
+      { nome: "Por propriedade", ...tabPorPropriedade() },
+      { nome: "Talhões", ...tabAmostragens() },
+      { nome: "Pontos", ...tabPontos() },
+      { nome: "Custos", ...tabCustos() },
+      { nome: "Insumos dos custos", ...tabInsumos() },
+      { nome: "Fazendas cadastradas", ...tabFazendas() },
+    ];
+    await S.dl.save({ filename: `expedicao-safra-completo-${today()}.xlsx`, data: gerarXlsx(abas) });
+    toast(`Planilha gerada: ${abas[0].lines.length} propriedade(s), ${abas[1].lines.length} talhão(ões), ${abas[2].lines.length} ponto(s), ${abas[3].lines.length} entrevista(s) de custo.`);
+  } catch (err) { if (err?.code !== "declined") toast("Não foi possível gerar a planilha agora."); }
+  btn.disabled = false; btn.textContent = txt;
 }
 
 /* ---------------- Fazendas (pré-cadastro e importação) ---------------- */
@@ -2753,17 +2910,19 @@ function blocoCustos() {
     </tbody></table></div>
     ${precos ? `<p class="legend">Preço médio pago nos adubos (linhas de insumos em tonelada): ${precos}</p>` : ""}</div>`;
 }
-function csvCustos() {
+function tabCustos() {
   const head = ["entrevista_id", "data", "safra", "regiao_senar", "municipio", "propriedade", "entrevistado", "funcao", "equipe", "area_soja_ha", "area_propria_ha", "area_arrendada_ha", "prod_esperada_scha", "prod_expedicao_scha", "prod_usada_scha", "preco_medio_rs_sc", "sacas_vendidas", ...ETAPAS.map(([k]) => k + "_rs"), "insumos_produtos_rs", "insumos_aplicacao_rs", "mao_obra_perm_rs", "mao_obra_temp_rs", "arrendamento_rs", "manut_benfeitorias_rs", ...DESP.map(([g]) => "desp_" + norm(g).replace(/\s+/g, "_") + "_rs"), "juros_custeio_rs", "coe_rs", "retirada_rs", "depreciacao_rs", "cot_rs", "oportunidade_rs", "ct_rs", "receita_bruta_rs", "coe_rs_ha", "cot_rs_ha", "ct_rs_ha", "ct_rs_saca", "ponto_equilibrio_scha", "margem_bruta_rs_ha", "margem_liquida_rs_ha", "lucro_rs_ha", "lucro_usd_ha", "forma_compra", "preco_diesel", "preco_map", "preco_kcl", "safrinha", "cultura_safrinha", "area_safrinha_ha", "outras_atividades", "area_pastagem_ha", "area_outras_lavouras_ha", "area_outras_ativ_ha", "rateio_custos_fixos_soja_pct", "rateio_terra_soja_pct", "situacao", "observacao"];
-  const lines = Object.entries(S.c.custos).map(([id, c]) => { const k = custoCalc(c); return [id, c.data, c.safra, regOf(c), c.mun, c.prop, c.entrevistado, c.funcao, c.equipe, k.A, num(c.areaPropria), num(c.areaArrendada), num(c.prodEsp), k.pe, k.prod, k.pm, k.scV, ...ETAPAS.map(([e]) => k.et[e]), k.insProd, k.insApl, k.rhPerm, k.rhTemp, k.arrend, k.manBenf, ...k.desp.map(([, v]) => v), k.jurosCusteio, k.COE, k.retirada, k.dep, k.COT, k.op, k.CT, k.RB, k.ha(k.COE), k.ha(k.COT), k.ha(k.CT), k.sc(k.CT), k.eq, k.ha(k.RB - k.COE), k.ha(k.RB - k.COT), k.ha(k.RB - k.CT), k.ha(k.RB - k.CT) / k.cambio, c.formaCompra, num(c.precoDiesel), num(c.precoMAP), num(c.precoKCl), c.safrinha || "", c.culturaSafrinha || "", num(c.areaSafrinha), c.outrasAtiv || "", num(c.areaPastagem), num(c.areaOutrasLav), num(c.areaOutrasAtiv), k.rat * 100, k.ratTerra * 100, situacaoCu(c).t, c.obs].map(csvQ).join(";"); });
-  return "﻿" + [head.join(";"), ...lines].join("\n");
+  const lines = Object.entries(S.c.custos).map(([id, c]) => { const k = custoCalc(c); return [id, c.data, c.safra, regOf(c), c.mun, c.prop, c.entrevistado, c.funcao, c.equipe, k.A, num(c.areaPropria), num(c.areaArrendada), num(c.prodEsp), k.pe, k.prod, k.pm, k.scV, ...ETAPAS.map(([e]) => k.et[e]), k.insProd, k.insApl, k.rhPerm, k.rhTemp, k.arrend, k.manBenf, ...k.desp.map(([, v]) => v), k.jurosCusteio, k.COE, k.retirada, k.dep, k.COT, k.op, k.CT, k.RB, k.ha(k.COE), k.ha(k.COT), k.ha(k.CT), k.sc(k.CT), k.eq, k.ha(k.RB - k.COE), k.ha(k.RB - k.COT), k.ha(k.RB - k.CT), k.ha(k.RB - k.CT) / k.cambio, c.formaCompra, num(c.precoDiesel), num(c.precoMAP), num(c.precoKCl), c.safrinha || "", c.culturaSafrinha || "", num(c.areaSafrinha), c.outrasAtiv || "", num(c.areaPastagem), num(c.areaOutrasLav), num(c.areaOutrasAtiv), k.rat * 100, k.ratTerra * 100, situacaoCu(c).t, c.obs]; });
+  return { head, lines };
 }
-function csvInsumos() {
+const csvCustos = () => paraCsv(tabCustos());
+function tabInsumos() {
   const head = ["entrevista_id", "propriedade", "municipio", "etapa", "produto_operacao", "categoria", "ingrediente_ativo", "unidade", "preco_rs_un", "dose_un_ha", "aplicacoes", "maquina", "rendimento_ha_h", "area_ha", "produto_rs_ha", "aplicacao_rs_ha", "total_rs_ha"];
   const lines = [];
-  Object.entries(S.c.custos).forEach(([id, c]) => { const k = custoCalc(c); ETAPAS.forEach(([e, l]) => (c[e] || []).forEach((r) => { if (!r.d && !r.p) return; const x = insItem(r, k.A, k.prod); const ct = CAT_IDX.get(norm(r.d)); lines.push([id, c.prop, c.mun, l, r.d, r.cat || ct?.c || "", ct?.a || "", r.u, num(r.p), num(r.dose), num(r.n), r.maq, num(r.rend), nn(r.area) || k.A, x.prodHa, x.aplHa, x.totHa].map(csvQ).join(";")); })); });
-  return "﻿" + [head.join(";"), ...lines].join("\n");
+  Object.entries(S.c.custos).forEach(([id, c]) => { const k = custoCalc(c); ETAPAS.forEach(([e, l]) => (c[e] || []).forEach((r) => { if (!r.d && !r.p) return; const x = insItem(r, k.A, k.prod); const ct = CAT_IDX.get(norm(r.d)); lines.push([id, c.prop, c.mun, l, r.d, r.cat || ct?.c || "", ct?.a || "", r.u, num(r.p), num(r.dose), num(r.n), r.maq, num(r.rend), nn(r.area) || k.A, x.prodHa, x.aplHa, x.totHa]); })); });
+  return { head, lines };
 }
+const csvInsumos = () => paraCsv(tabInsumos());
 
 buildCustoForm();
 combo({ input: $("#cu_mun"), list: $("#cumun-list"), hint: $("#hint-cumun"), items: MUN_ITEMS, sub: (it) => REGIAO_SENAR[it.label] || "", empty: "Nenhum município de Goiás com esse nome", badMsg: "Escolha um município da lista.", resolve: munResolve,
@@ -3037,6 +3196,7 @@ document.addEventListener("click", async (e) => {
     if (!(gpv > 0 && erro >= 0 && erro < 100 && pmg > 0)) { toast("Confira os valores dos parâmetros."); return; }
     try { await S.db.doc("config/parametros").set({ gpv, erro: erro / 100, pmg }); toast("Parâmetros aplicados"); } catch { toast("Não foi possível salvar os parâmetros."); }
   }
+  if (t.id === "btn-xlsx" && S.dl) { exportarTudoExcel(t); return; }
   if ((t.id === "btn-csv" || t.id === "btn-csv-pt") && S.dl) {
     try { await S.dl.save({ filename: `expedicao-safra-${t.id === "btn-csv" ? "amostragens" : "pontos"}-${today()}.csv`, data: t.id === "btn-csv" ? csvAmostragens() : csvPontos() }); } catch (err) { if (err?.code !== "declined") toast("Não foi possível exportar agora."); }
   }
@@ -3077,7 +3237,7 @@ async function sairConta() { try { await FB?.sair(); } catch {} lsSet("es_me", n
 function iniciarDados() {
   if (dadosIniciados) return; dadosIniciados = true;
   S.db = FB.db; S.user = FB.user; S.dl = FB.downloads; S.assets = null;
-  $("#btn-csv").hidden = $("#btn-csv-pt").hidden = false; applyAccess();
+  $("#btn-csv").hidden = $("#btn-csv-pt").hidden = $("#btn-xlsx").hidden = false; applyAccess();
   S.db.doc("config/parametros").onSnapshot((snap) => {
     if (snap.exists) { const d = snap.data(); S.params = { gpv: num(d.gpv) || 2.5, erro: ok(num(d.erro)) ? num(d.erro) : 0.21, pmg: num(d.pmg) || 160 }; }
     if (S.nav.scr === "am" && curView() === "coleta") renderCalc();
